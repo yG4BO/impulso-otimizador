@@ -1,111 +1,69 @@
-# 📋 Histórico de versões (Changelog)
+# Histórico de versões
 
-Todas as mudanças importantes do **Impulso**, da primeira versão
-até a atual. O formato segue, de forma simplificada, o
-[Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/).
+Registro do que mudou em cada versão do Impulso, da primeira até a atual.
 
----
+## 10.0 — primeira versão pública
 
-## [10.0] — A versão compartilhável
+Antes de publicar, troquei o nome do projeto de "Otimizador do Gabriel" pra Impulso. A versão continua 10.0 porque nenhuma anterior tinha sido publicada — até aqui era só eu usando no meu PC.
 
-> Nota: antes da publicação, o projeto foi renomeado de "Otimizador do Gabriel"
-> para **Impulso**. A versão continua 10.0, pois nenhuma versão anterior foi
-> publicada.
+O foco dessa versão foi deixar o app pronto pra sair da minha máquina e ir pra qualquer computador:
 
-A v10 é a primeira versão pensada para sair do PC do autor e ir para qualquer
-computador, com acabamento e confiança para compartilhar.
+- Tela de boas-vindas na primeira abertura, com ponto de restauração e um "Aplicar recomendados" que mostra a lista pra revisar antes de aplicar qualquer coisa
+- Boost com confirmação, etapas na tela e relatório final do que foi liberado
+- Histórico de tudo que foi aplicado, com desfazer item a item
+- Cores da tela: perfis de vibração digital (Padrão, FPS, Filme, Vivo)
+- Português com acentos em toda a interface — antes era sem, e incomodava
+- Janela redimensionável, com suporte à escala do Windows e memória de tamanho
+- Código aberto sob licença MIT, com checksum SHA-256 na Release pra qualquer um conferir o download
 
-### Adicionado
+O que não mudou: grátis, sem conta, sem mensalidade, nunca desativa antivírus/UAC/HVCI e nunca esvazia a Lixeira sozinho.
 
-- **Onboarding** na primeira abertura: boas-vindas, criação de ponto de
-  restauração e **"Aplicar recomendados"** guiado, com revisão da lista antes
-  de aplicar qualquer coisa.
-- **Boost com etapas e relatório:** tela de confirmação do que será feito,
-  progresso por etapa e relatório final do que foi liberado.
-- **Histórico de alterações** com data e **desfazer por item**, além do
-  "Desfazer tudo" já existente.
-- **Cores da tela:** vibração digital com perfis (Padrão, FPS e Filme) e aviso
-  de dependência do driver de vídeo.
+## 9.0 — painel novo e categorias clicáveis
 
-### Melhorado
+- Painel redesenhado em cartões: saúde do PC com medidor, RAM com gráfico ao vivo, disco com anel de espaço livre e o hardware detectado
+- Categorias clicáveis no topo das telas de ajustes, com contador de quantos estão ativos. Antes tinha que rolar a página inteira pra chegar na próxima categoria, era bem chato
+- Busca e filtro de "só recomendados" funcionando junto com a categoria escolhida
 
-- **Português com acentos corretos** em toda a interface.
-- **Janela redimensionável**, com suporte a DPI/escala do Windows (notebooks e
-  monitores menores) e memória de tamanho e posição.
-- Publicação como projeto de **código aberto** (licença MIT), com checksums
-  SHA-256 nas Releases para verificação do download.
+## 8.0 — a versão que cresceu
 
-### Mantido (compromissos do projeto)
+Foi a maior expansão de funções:
 
-- Grátis, sem conta e sem mensalidade.
-- Nunca desativa antivírus, UAC ou HVCI; nunca esvazia a Lixeira automaticamente.
+- Catálogo chegou a 168 ajustes (Debloat 54, Windows 100, Mouse 6, Teclado 8), todos com explicação, aviso e recomendação
+- Testes: perda de pacotes com gráfico, CPS e polling do mouse, velocidade da internet, pixel morto e ghosting do monitor
+- Instalar Apps: 60 programas em 11 categorias pelo winget
+- Limpeza que mede o tamanho de cada categoria antes de apagar
+- Inicialização com liga/desliga reversível
+- Jogos: detecta Steam/Epic/GOG, lista a biblioteca da Steam e ganhou o "Preparar e jogar"
+- Check-up com 14 verificações e nota de 0 a 100
+- Ferramentas: exportar/importar perfil, DNS com um clique, agendar a revisão semanal
 
----
+## 7.0 — visual Neon Gamer
 
-## [9.0] — Painel bento e categorias clicáveis
+- Identidade nova: preto, verde-água e roxo, cantos arredondados, sombras e ícones desenhados em código
+- Catálogo com 98 ajustes e os avisos de efeito colateral mais claros
+- As peças do PC começaram a ser desenhadas na interface (pente de RAM, GPU...)
 
-- **Painel redesenhado** em cartões estilo *bento*: saúde do PC com medidor,
-  memória com gráfico ao vivo, disco com anel de espaço livre e hardware
-  detectado (CPU, GPU, placa-mãe, monitor) em qualquer PC.
-- **Categorias clicáveis** (pílulas com contador de ativos/total) nas telas de
-  ajustes, somando-se à busca e ao filtro "só recomendados".
-- Detecção de hardware e telemetria ao vivo refinadas no Painel e em Meu PC.
+## 6.0 — virou aplicativo de verdade
 
-## [8.0] — Testes, apps, limpeza, jogos e check-up (168 ajustes)
+- Saiu o script, entrou um .exe em C# WinForms (.NET 8), arquivo único, sem precisar instalar nada
+- 95 ajustes com interruptor, lendo o estado real do Windows
 
-A maior expansão de funções do app:
+## 5.0 — detecta qualquer PC
 
-- Catálogo chega a **168 ajustes** (Debloat 54, Windows 100, Mouse 6, Teclado 8),
-  todos com explicação, aviso e selo de recomendação.
-- **Testes:** perda de pacotes com gráfico, mouse (CPS/polling), velocidade da
-  internet e monitor (pixels mortos/ghosting).
-- **Instalar Apps:** 60 aplicativos em 11 categorias via `winget`, com busca e
-  seleção em lote.
-- **Limpeza** com análise de tamanho antes de apagar (Lixeira intocada).
-- **Inicialização** com liga/desliga reversível e antivírus protegido.
-- **Jogos:** detecção de bibliotecas (Steam/Epic/GOG) e "Preparar e jogar".
-- **Check-up** com 14 verificações, nota de 0 a 100 e dica por item.
-- **Ferramentas:** exportar/importar perfil, DNS com um clique e agendar a
-  revisão semanal.
-- **Manutenção e Memória** completas: revisão semanal (DISM/SFC/CHKDSK/TRIM),
-  liberar memória e automáticos.
+- O app passou a detectar o hardware da máquina onde está rodando (CPU, GPU, memória, disco, monitor) em vez de assumir a configuração do meu PC. Foi aqui que comecei a pensar em compartilhar.
 
-## [7.0] — Identidade Neon Gamer
+## 4.0 — cartões explicativos
 
-- Nova identidade visual **Neon Gamer** (preto, verde-água e roxo), cantos
-  arredondados, sombras e ícones vetoriais desenhados em código.
-- Catálogo com **98 ajustes**, avisos de efeito colateral e selos de
-  recomendação mais claros.
-- Peças do PC desenhadas na interface (memória, GPU e outros componentes).
+- Os ajustes viraram cartões com explicação: o que faz, por que aplicar, qual o cuidado. É a semente do que o app é hoje.
 
-## [6.0] — Vira aplicativo (.exe) com 95 ajustes
+## 3.0 — interface gráfica
 
-- O projeto deixa de ser script e vira um **aplicativo executável** em
-  C# WinForms (.NET 8), arquivo único, sem precisar instalar nada.
-- Catálogo com **95 ajustes** ligáveis/desligáveis, lendo o estado real do
-  Windows.
+- Saiu o menu de texto, entraram telas e botões.
 
-## [5.0] — Detecção de hardware
-
-- O app passa a **detectar o hardware de qualquer PC** (CPU, GPU, memória,
-  discos e monitor), em vez de assumir uma configuração fixa.
-- Remoção de aplicativos pré-instalados com seleção (recurso que evoluiu nas
-  versões seguintes para o Debloat explicado).
-
-## [4.0] — Cards explicativos
-
-- Ajustes apresentados em **cartões com explicação**: o que faz, por que aplicar
-  e qual o cuidado — a semente do diferencial do app até hoje.
-
-## [3.0] — Interface gráfica
-
-- Sai o menu de texto, entra a **interface gráfica** com telas e botões.
-
-## [2.0] — Funções organizadas
+## 2.0 — organização
 
 - Funções de otimização e manutenção organizadas e ampliadas, ainda em script.
 
-## [1.0] — O começo (script PowerShell)
+## 1.0 — o começo
 
-- Primeira versão: um **script em PowerShell** com os ajustes que o autor
-  aplicava no próprio PC, reunidos em um lugar só.
+- Um script em PowerShell juntando os ajustes que eu aplicava na mão no meu PC. Era só pra mim.

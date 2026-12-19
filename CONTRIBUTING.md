@@ -1,91 +1,57 @@
-# 🤝 Como contribuir
+# Como contribuir
 
-Obrigado pelo interesse em ajudar o **Impulso**! Este é um projeto
-gratuito, de código aberto e mantido por uma pessoa — toda ajuda conta:
-relato de bug, sugestão, correção de texto, melhoria de código ou teste em um
-PC diferente.
+O Impulso é mantido por uma pessoa só, então qualquer ajuda conta: relato de bug, sugestão, correção de texto, melhoria de código ou só testar num PC diferente do meu e contar como foi.
 
-## Antes de tudo: as regras de segurança do projeto
+## As regras que não negocio
 
-Estas regras são inegociáveis e valem para qualquer contribuição:
+Antes de qualquer coisa, porque elas definem o projeto:
 
-1. **Nunca** desativar o antivírus (Microsoft Defender), o UAC ou o
-   HVCI/isolamento de núcleo — nem como opção "avançada".
-2. **Nunca** esvaziar a Lixeira automaticamente.
-3. Todo ajuste novo precisa de **explicação, aviso de efeito colateral** (quando
-   houver) e **selo de recomendação** (RECOMENDADO, OPCIONAL, AVANÇADO ou
-   NÃO RECOMENDO).
-4. Todo ajuste precisa ser **reversível**: desligar deve voltar o Windows ao
-   comportamento padrão.
-5. Nada de coleta de dados, conta obrigatória, publicidade ou funções pagas.
+1. Nada de desativar antivírus (Microsoft Defender), UAC ou HVCI/isolamento de núcleo — nem como opção "avançada".
+2. Nada de esvaziar a Lixeira automaticamente.
+3. Ajuste novo só entra com explicação do que faz, aviso de efeito colateral quando houver e selo de recomendação (RECOMENDADO, OPCIONAL, AVANÇADO ou NÃO RECOMENDO).
+4. Todo ajuste precisa ser reversível: desligar volta o Windows ao comportamento padrão.
+5. Nada de coleta de dados, conta obrigatória, propaganda ou função paga.
 
-Contribuições que violem essas regras serão recusadas, mesmo que "deixem o PC
-mais rápido". A proposta do projeto é otimizar **sem** enfraquecer a segurança.
+Contribuição que quebra essas regras eu recuso, mesmo que "deixe o PC mais rápido". A proposta aqui é otimizar sem enfraquecer a segurança — se for pra fazer o contrário, já tem otimizador de sobra fazendo.
 
-## Relatar um bug
+## Relatando um bug
 
-Abra uma *issue* neste repositório incluindo:
+Abre uma issue (tem modelo pronto) com:
 
-- Versão do app (ex.: v10.0) e de onde baixou;
-- Versão do Windows (10 ou 11, e a compilação, se souber — `winver` mostra);
-- O que você fez, passo a passo;
-- O que esperava que acontecesse e o que aconteceu;
-- Captura de tela, se ajudar (apague dados pessoais antes de enviar);
-- Se o problema envolve um ajuste específico, o nome exato dele.
+- Versão do app e de onde você baixou
+- Versão do Windows — `winver` mostra; se souber a compilação, melhor ainda
+- O que você fez, passo a passo
+- O que esperava e o que aconteceu
+- Print, se ajudar (apaga dado pessoal antes de mandar)
+- Se envolve um ajuste específico, o nome exato dele
 
-> Falhas de **segurança** não vão em issue pública: veja o
-> [SECURITY.md](SECURITY.md).
+Falha de segurança não vai em issue pública — veja o [SECURITY.md](SECURITY.md).
 
-## Sugerir uma função ou ajuste
+## Sugerindo função ou ajuste
 
-Abra uma *issue* de sugestão contando:
+Abre uma issue de sugestão contando qual problema ela resolve e pra quem. Se for ajuste do Windows, o que mais ajuda é: o que ele muda, efeito colateral conhecido e como desfaz (chave e valor padrão, se souber). Sugestão bem explicada tem muito mais chance de entrar. E o catálogo prioriza qualidade e explicação sobre quantidade — 168 ajustes bem documentados valem mais que 300 no escuro.
 
-- Qual problema ela resolve e para quem;
-- Como você imagina que funcionaria na interface;
-- Se for um ajuste do Windows: o que ele muda, qual o efeito colateral conhecido
-  e como desfazer (chave/valor padrão, se souber).
+## Mandando código
 
-Sugestões bem explicadas têm muito mais chance de entrar. E lembre: o catálogo
-prioriza qualidade e explicação sobre quantidade.
-
-## Enviar código (pull request)
-
-1. Faça um *fork* do repositório e crie uma branch descritiva
-   (ex.: `correcao/texto-memoria`, `funcao/teste-teclado`).
-2. Requisitos para compilar: **.NET 8 SDK** no Windows 10/11.
-   Compile com:
+1. Faz um fork e cria uma branch com nome descritivo, tipo `correcao/texto-memoria` ou `funcao/teste-teclado`.
+2. Pra compilar precisa do .NET 8 SDK no Windows 10/11:
 
    ```powershell
    dotnet build -c Release
-   ```
-
-   E gere o executável de teste com:
-
-   ```powershell
    dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true
    ```
 
-3. Mantenha o estilo do código existente: C# WinForms, nomes claros em português
-   quando forem textos de interface, e comentários curtos explicando o *porquê*
-   (não o óbvio).
-4. Textos da interface em **português brasileiro com acentos corretos**,
-   linguagem simples — pense em quem não é técnico.
-5. Teste o que você mudou: aplicar **e desfazer** cada ajuste tocado, em uma
-   máquina virtual ou PC de teste sempre que possível. Nunca teste ajustes de
-   sistema direto no seu PC principal sem ponto de restauração.
-6. Abra o *pull request* descrevendo o que mudou, por quê e como foi testado.
-   PRs pequenos e focados são revisados muito mais rápido.
+3. Segue o estilo do código que já está lá: C# WinForms, texto de interface em português brasileiro com acento, comentário curto explicando o porquê quando não for óbvio.
+4. Texto de interface em linguagem simples. Pensa em quem não é técnico usando — é pra essa pessoa que as explicações existem.
+5. Testa o que mudou aplicando **e desfazendo**. Se der, numa máquina virtual ou PC de teste. Nunca testa ajuste de sistema direto no seu PC principal sem ponto de restauração.
+6. Abre o pull request contando o que mudou, por quê e como testou. PR pequeno e focado eu reviso bem mais rápido.
 
-## Testar em hardware diferente
+## Testando em hardware diferente
 
-O app detecta o hardware automaticamente, mas cada PC é um PC. Relatos do tipo
-"funcionou no notebook X com GPU integrada" ou "a tela Y quebrou em 1366×768 com
-escala 125%" são extremamente valiosos — abra uma issue com essas informações.
+O app detecta o hardware sozinho, mas cada PC é um PC. Relato do tipo "funcionou no notebook tal com GPU integrada" ou "a tela quebrou em 1366×768 com escala 125%" vale ouro. Abre uma issue com a configuração e o que aconteceu.
 
-## Código de conduta
+## Convivência
 
-Ao participar, você concorda com o [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
-Resumindo: seja respeitoso, critique ideias (não pessoas) e lembre que do outro
-lado há gente de verdade, muitas vezes iniciante.
+Vale o [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md). Resumindo: respeita as pessoas, critica ideia e código (não gente) e lembra que do outro lado tem alguém, muitas vezes começando.
 
-Obrigado por ajudar a manter o Windows rápido **e** seguro! ⚡
+Obrigado por ajudar.

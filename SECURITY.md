@@ -1,122 +1,76 @@
-# 🔒 Política de Segurança
+# Segurança
 
-O Impulso mexe em configurações do Windows. Por isso, segurança e
-transparência são prioridades do projeto — não um detalhe. Esta página explica
-como reportar problemas, como verificar se o arquivo baixado é o oficial e por
-que o Windows mostra avisos ao abrir o app.
+O Impulso altera configurações do Windows, então é justo você querer saber como verificar o que está executando. Esta página explica como reportar um problema de segurança, como conferir se o download é o oficial e por que o Windows mostra avisos ao abrir o app.
 
-## Como reportar uma vulnerabilidade
+## Achou uma falha de segurança?
 
-Se você encontrou uma falha de segurança (por exemplo: um ajuste que enfraquece
-uma proteção do Windows sem avisar, um comando executado de forma insegura ou
-qualquer comportamento que possa prejudicar quem usa o app):
+Se for algo que possa prejudicar quem usa o app — um ajuste que enfraquece uma proteção sem avisar, um comando executado de forma insegura, qualquer coisa nesse sentido — por favor **não publique os detalhes numa issue aberta** antes da correção. Isso expõe quem já usa.
 
-1. **Não publique os detalhes em uma issue pública** antes de o problema ser
-   corrigido — isso expõe quem já usa o app.
-2. Use o canal privado do GitHub: na página do repositório, vá em
-   **Security → Report a vulnerability** (relato privado de vulnerabilidade),
-   se estiver habilitado.
-3. Se esse canal não estiver disponível, abra uma issue **sem detalhes técnicos**
-   pedindo um canal privado de contato, apenas indicando que se trata de um
-   assunto de segurança.
-4. No relato, inclua: versão do app, versão do Windows, o que acontece, como
-   reproduzir e qual o impacto esperado.
+O caminho é o relato privado do GitHub: na página do repositório, **Security → Report a vulnerability**. Se esse canal não estiver disponível, abre uma issue sem detalhe técnico nenhum, só dizendo que é assunto de segurança e pedindo um canal privado.
 
-O mantenedor se compromete a responder assim que possível, corrigir o problema
-e publicar uma nova versão com o devido crédito a quem reportou (se a pessoa
-quiser ser citada). Como é um projeto gratuito e mantido por uma pessoa, não há
-prazo garantido de resposta — mas relatos de segurança têm prioridade máxima.
+No relato, ajuda muito incluir: versão do app, versão do Windows, o que acontece, como reproduzir e qual o impacto que você enxerga.
 
-> Bugs comuns (sem impacto de segurança) podem ser relatados normalmente em
-> issues públicas. Veja o [CONTRIBUTING.md](CONTRIBUTING.md).
+Eu respondo assim que conseguir e corrijo com prioridade — mas sendo honesto: é um projeto gratuito mantido por uma pessoa, então não prometo prazo. Se quiser, te credito na correção.
 
-## Como verificar se o download é o oficial (SHA-256)
+Bug comum, sem impacto de segurança, vai em issue pública mesmo. Veja o [CONTRIBUTING.md](CONTRIBUTING.md).
 
-Cada Release publica, junto dos arquivos, um **`checksums.txt`** com os códigos
-SHA-256 oficiais. Conferir leva menos de um minuto:
+## Conferindo se o download é o oficial
 
-1. Baixe o `.exe` (ou o `.zip`) **somente** da página de Releases deste
-   repositório.
-2. Abra o **PowerShell** na pasta onde o arquivo foi baixado
-   (Shift + botão direito na pasta → "Abrir janela do PowerShell aqui", ou abra
-   o PowerShell e navegue com `cd`).
-3. Execute:
+Cada Release vem com um `checksums.txt` com os códigos SHA-256 dos arquivos. Conferir leva menos de um minuto:
 
-   ```powershell
-   Get-FileHash .\Impulso.exe -Algorithm SHA256
-   ```
-
-   Para o arquivo compactado:
+1. Baixe o `.zip` (ou o `.exe`) **só** da página de Releases deste repositório.
+2. Abra o PowerShell na pasta do download (Shift + botão direito num espaço vazio da pasta → "Abrir janela do PowerShell aqui"; no Windows 11 pode estar como "Abrir no Terminal").
+3. Rode:
 
    ```powershell
    Get-FileHash .\Impulso-v10.zip -Algorithm SHA256
    ```
 
-4. Compare o código exibido (campo `Hash`) com o código publicado no
-   `checksums.txt` da Release. **Eles precisam ser idênticos**, letra por letra.
+4. Compare o código da coluna `Hash` com o do `checksums.txt`. Tem que ser idêntico, letra por letra (maiúscula/minúscula não importa).
 
-Se forem diferentes, **não execute o arquivo**: ele foi alterado, corrompido ou
-não veio da fonte oficial. Apague, baixe de novo da Release e confira novamente.
-Se continuar diferente, avise o mantenedor por uma issue.
+Se for diferente, não executa. Apaga, baixa de novo da Release e confere outra vez. Continuou diferente? Me avisa por uma issue, porque aí ou o download corrompeu ou tem cópia adulterada circulando — nos dois casos eu quero saber.
 
-Guia ilustrado e detalhado: [docs/SEGURANCA-VERIFICACAO.md](docs/SEGURANCA-VERIFICACAO.md).
+Explicação mais detalhada, pra quem nunca fez isso: [docs/SEGURANCA-VERIFICACAO.md](docs/SEGURANCA-VERIFICACAO.md).
 
-## Por que o SmartScreen avisa ao abrir o app?
+## Por que o SmartScreen avisa?
 
-Ao executar o app pela primeira vez, o Windows pode mostrar uma tela azul do
-**SmartScreen** dizendo que "o Windows protegeu o seu PC". Isso acontece porque:
+Na primeira abertura o Windows provavelmente mostra a tela azul do SmartScreen: "o Windows protegeu o seu PC". Isso acontece por dois motivos:
 
-- O executável **não possui assinatura digital** (certificado de assinatura de
-  código). Esses certificados são pagos e caros para um projeto gratuito e
-  independente.
-- O programa é **novo** e ainda tem poucos downloads, então o Windows não tem
-  "reputação" acumulada para ele.
+- O executável não tem assinatura digital. Certificado de assinatura de código é pago, e caro pra um projeto gratuito de uma pessoa só.
+- O programa é novo e tem poucos downloads, então ainda não acumulou a "reputação" que o SmartScreen usa.
 
-O aviso, por si só, **não significa que o arquivo tenha vírus** — significa que o
-Windows não consegue confirmar quem publicou. É exatamente por isso que o projeto
-é de código aberto e publica os checksums: você não precisa confiar na palavra de
-ninguém; pode verificar o arquivo e até compilar o app você mesmo a partir do
-código-fonte (veja "Compilação a partir do código-fonte" no [README](README.md)).
+O aviso não significa que foi detectado vírus. Significa que o Windows não consegue confirmar quem publicou. É por isso que o código é aberto e as Releases têm checksum: em vez de pedir confiança, dá pra verificar.
 
-Se o arquivo veio da Release oficial e o SHA-256 confere, para prosseguir clique
-em **"Mais informações" → "Executar assim mesmo"**.
+Baixou da Release oficial e o SHA-256 bateu? **Mais informações → Executar assim mesmo**. Baixou de outro lugar ou o código não bate? Não executa.
 
-> ⚠️ Nunca baixe o Impulso de sites de terceiros, grupos ou links
-> encurtados. A única fonte oficial é a página de Releases deste repositório.
+E nunca baixe o Impulso de site de terceiros, grupo de mensagem ou link encurtado. A única fonte oficial é a página de Releases daqui.
 
-## Por que o app pede permissão de administrador?
+## Por que pede administrador?
 
-Várias funções exigem privilégio elevado no Windows, por exigência do próprio
-sistema operacional:
+Porque o próprio Windows exige privilégio elevado pra boa parte do que um otimizador faz:
 
-- Ajustes que gravam no registro do sistema (HKLM) e em políticas do Windows;
-- Reparos oficiais do Windows: DISM, SFC e CHKDSK;
-- Gerenciamento de serviços, tarefas agendadas e inicialização;
-- Limpeza de pastas do sistema e cache do Windows Update;
-- Instalação de aplicativos via `winget` para todos os usuários.
+- Ajustes que gravam no registro do sistema (HKLM) e em políticas
+- Reparos oficiais: DISM, SFC, CHKDSK
+- Serviços, tarefas agendadas e inicialização
+- Limpeza de pastas do sistema e do cache do Windows Update
+- Instalar programa pra todos os usuários pelo winget
 
-O pedido aparece logo na abertura para que nenhuma operação falhe no meio do
-caminho. O app **não** usa esse privilégio para nada além do que você aciona na
-interface: não há coleta de dados, não há comunicação com servidores do projeto
-e o app funciona offline (exceto winget e testes de rede acionados por você).
+O pedido aparece logo na abertura pra nenhuma operação falhar no meio do caminho. Esse privilégio só é usado nas ações que você aciona na tela. Não tem coleta de dados, não tem comunicação com servidor meu, e o app funciona offline — a rede só entra quando você pede, na tela de Instalar Apps e nos testes.
 
-## O que o app NÃO faz (compromissos do projeto)
+## O que o app não faz
 
-Estes são limites permanentes do projeto, inclusive para contribuições:
+Esses são limites do projeto, não decisões temporárias. Valem pra mim e pra qualquer contribuição:
 
-- ❌ Não desativa o **antivírus** (Microsoft Defender) nem suas proteções.
-- ❌ Não desativa o **UAC** (Controle de Conta de Usuário).
-- ❌ Não desativa o **HVCI** / isolamento de núcleo (integridade de memória).
-- ❌ Não esvazia a **Lixeira** automaticamente (nem no Boost, nem na Limpeza).
-- ❌ Não exige **conta, mensalidade ou pagamento**; não reverte ajustes ao fechar.
-- ❌ Não coleta nem envia **dados pessoais**; não tem telemetria própria.
-- ❌ Não instala programas escondidos: a instalação de apps usa o `winget`
-  oficial da Microsoft e só instala o que você selecionar.
+- Não desativa o antivírus (Microsoft Defender) nem nenhuma proteção dele
+- Não desativa o UAC, o pedido de permissão do Windows
+- Não desativa o HVCI / isolamento de núcleo (integridade de memória)
+- Não esvazia a Lixeira automaticamente, nem no Boost nem na Limpeza
+- Não pede conta, mensalidade ou pagamento, e não reverte ajuste quando fecha
+- Não coleta nem envia dado pessoal; não tem telemetria própria
+- Não instala nada escondido — a tela de apps usa o winget oficial da Microsoft e só instala o que você marcar
 
-Ajustes que enfraquecem a segurança, quando mencionados no catálogo para fins de
-informação, são marcados com o selo **NÃO RECOMENDO**.
+Ajuste que enfraquece segurança, quando aparece no catálogo pra você saber que existe, vem marcado como **NÃO RECOMENDO**.
 
 ## Versões suportadas
 
-Correções de segurança são publicadas apenas para a **versão mais recente**.
-Mantenha o app atualizado baixando sempre da página de Releases.
+Correção de segurança sai só pra versão mais recente. Mantém o app atualizado baixando da página de Releases.

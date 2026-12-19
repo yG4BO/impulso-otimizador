@@ -1,178 +1,114 @@
-# 🔒 Segurança e Verificação — Impulso
+# Segurança e verificação
 
-Um otimizador altera configurações do Windows. Então a pergunta certa antes de
-executar qualquer um é: **"como eu sei que este arquivo é o que o autor
-publicou — e que ele não faz nada escondido?"**
+Um otimizador altera configuração do Windows. Então a pergunta certa antes de executar qualquer um — inclusive este — é: como eu sei que esse arquivo é o que o autor publicou, e que ele não faz nada escondido?
 
-Este documento responde a isso em linguagem simples, sem pedir que você confie
-na palavra de ninguém.
+Este documento responde sem pedir que você confie na minha palavra.
 
-> Voltar: [README](../README.md) · Instalação: [INSTALACAO.md](INSTALACAO.md) ·
-> Política de segurança: [SECURITY.md](../SECURITY.md)
+Voltar pro [README](../README.md) · Instalação: [INSTALACAO.md](INSTALACAO.md) · Política de segurança: [SECURITY.md](../SECURITY.md)
 
----
+## O que dá pra verificar
 
-## 1. As três garantias verificáveis
-
-| Garantia | Como você verifica |
+| O que você quer saber | Como verifica |
 | --- | --- |
-| O arquivo baixado é o oficial | Comparando o **SHA-256** com o `checksums.txt` da Release (seção 2) |
-| O app não faz nada escondido | Lendo o **código-fonte aberto** neste repositório — ou compilando o seu próprio executável a partir dele (seção 5) |
-| O app respeita limites de segurança | Os compromissos públicos do projeto: nunca desativar antivírus/UAC/HVCI, nunca esvaziar a Lixeira (seção 4) |
+| O arquivo baixado é o oficial | Comparando o SHA-256 com o `checksums.txt` da Release |
+| O app não faz nada escondido | Lendo o código-fonte aberto neste repositório — ou compilando seu próprio executável a partir dele |
+| O app respeita limites de segurança | Os compromissos públicos do projeto: nunca desativar antivírus/UAC/HVCI, nunca esvaziar a Lixeira |
 
-## 2. Verificar o SHA-256 (passo a passo)
+## Conferindo o SHA-256
 
-### O que é SHA-256, em uma frase?
+SHA-256 é uma "impressão digital" do arquivo: um código longo calculado a partir do conteúdo dele. Se um único bit mudar, o código muda por completo. Comparando o código do seu download com o que eu publiquei, você sabe se o arquivo chegou intacto e sem adulteração.
 
-É uma "impressão digital" do arquivo: um código longo calculado a partir do
-conteúdo dele. Se **um único bit** do arquivo mudar, o código muda por completo.
-Comparando o código do seu download com o código publicado pelo autor, você
-sabe se o arquivo chegou intacto e sem adulteração.
+Passo a passo:
 
-### Como conferir
-
-1. Baixe o arquivo (`.exe` ou `.zip`) **e** o `checksums.txt` da mesma
-   **Release oficial** no GitHub.
-2. Abra o `checksums.txt` no Bloco de Notas. Ele tem linhas neste formato
-   (exemplo ilustrativo):
+1. Baixe o arquivo (`.zip` ou `.exe`) **e** o `checksums.txt` da mesma Release oficial no GitHub.
+2. Abra o `checksums.txt` no Bloco de Notas. Ele tem uma linha por arquivo, mais ou menos assim:
 
    ```text
    <código-sha256>  Impulso.exe
    <código-sha256>  Impulso-v10.zip
    ```
 
-3. Abra o **PowerShell** na pasta do download:
-   **Shift + botão direito** em um espaço vazio da pasta →
-   **"Abrir janela do PowerShell aqui"** (no Windows 11, pode ser
-   **"Abrir no Terminal"**).
-4. Execute o comando correspondente ao arquivo baixado:
-
-   ```powershell
-   Get-FileHash .\Impulso.exe -Algorithm SHA256
-   ```
+3. Abra o PowerShell na pasta do download: Shift + botão direito num espaço vazio da pasta → "Abrir janela do PowerShell aqui" (no Windows 11 pode estar como "Abrir no Terminal").
+4. Rode o comando do arquivo que você baixou:
 
    ```powershell
    Get-FileHash .\Impulso-v10.zip -Algorithm SHA256
    ```
 
-5. O PowerShell mostra uma tabela com `Algorithm`, `Hash` e `Path`. Compare o
-   valor de **Hash** com o código do `checksums.txt`:
-   - **Idênticos** (maiúsculas/minúsculas não importam) → arquivo oficial e
-     íntegro. Pode executar.
-   - **Diferentes** → **não execute**. Apague o arquivo, baixe novamente da
-     Release oficial e repita a conferência. Se continuar diferente, avise o
-     autor por uma *issue* no GitHub — pode ser download corrompido ou, pior,
-     uma cópia adulterada circulando.
+   ```powershell
+   Get-FileHash .\Impulso.exe -Algorithm SHA256
+   ```
 
-> Dica: para não comparar 64 caracteres "no olho", copie o código do
-> `checksums.txt` e use a busca (`Ctrl + F`) na janela do PowerShell, ou cole
-> os dois códigos um embaixo do outro no Bloco de Notas.
+5. O PowerShell mostra uma tabela com `Algorithm`, `Hash` e `Path`. Compare o valor de `Hash` com o código do `checksums.txt`:
+   - **Igual** (maiúscula/minúscula não importa): arquivo oficial e íntegro, pode executar.
+   - **Diferente**: não executa. Apaga, baixa de novo da Release oficial e repete. Continuou diferente? Me avisa por uma issue — pode ser download corrompido ou, pior, cópia adulterada circulando.
 
-## 3. Por que o SmartScreen mostra aquela tela azul?
+Dica pra não comparar 64 caracteres no olho: copia o código do `checksums.txt` e usa a busca (Ctrl + F) na janela do PowerShell, ou cola os dois códigos um embaixo do outro no Bloco de Notas.
 
-Ao abrir o app pela primeira vez, o Windows pode exibir:
+## Por que o SmartScreen mostra aquela tela azul?
 
-> **O Windows protegeu o seu PC** — O Microsoft Defender SmartScreen impediu a
-> inicialização de um aplicativo não reconhecido.
+Ao abrir o app pela primeira vez, o Windows pode mostrar:
 
-Isso acontece por dois motivos, nenhum deles é "foi detectado um vírus":
+> **O Windows protegeu o seu PC** — O Microsoft Defender SmartScreen impediu a inicialização de um aplicativo não reconhecido.
 
-1. **Sem assinatura digital.** Empresas pagam por um certificado que assina o
-   executável e identifica o publicador. Para um projeto gratuito e
-   independente, esse custo anual é alto — então a v10 é publicada sem
-   assinatura, de forma transparente.
-2. **Programa novo.** O SmartScreen também usa "reputação": arquivos baixados
-   por muita gente, sem incidentes, param de gerar o aviso. Um app recém-
-   lançado ainda não acumulou essa reputação.
+Isso acontece por dois motivos, e nenhum deles é "foi detectado um vírus":
 
-### Como prosseguir com segurança
+1. **Sem assinatura digital.** Empresa paga por um certificado que assina o executável e identifica quem publicou. Pra um projeto gratuito e independente, esse custo anual é alto, então a v10 sai sem assinatura — de forma transparente, tá avisado aqui e no README.
+2. **Programa novo.** O SmartScreen também usa reputação: arquivo baixado por muita gente, sem incidente, para de gerar aviso. Um app recém-lançado ainda não acumulou isso.
 
-1. Confirme que baixou da **Release oficial** deste repositório.
-2. Confira o **SHA-256** (seção 2). Bateu? Então o arquivo é o publicado.
-3. Na tela azul, clique em **"Mais informações"**.
-4. Clique em **"Executar assim mesmo"**.
-
-Se você baixou de outro lugar ou o hash não confere, **não** clique em executar
-— apague o arquivo.
+Pra prosseguir com segurança: confirma que baixou da Release oficial, confere o SHA-256 e, batendo, clica em **Mais informações → Executar assim mesmo**. Se baixou de outro lugar ou o código não confere, não clica — apaga o arquivo.
 
 ### E se o antivírus alertar?
 
-Otimizadores mexem em registro, serviços e pastas do sistema; antivírus podem
-sinalizar esse *comportamento* de forma genérica (alerta por "heurística"),
-ainda mais sem assinatura digital. O procedimento é o mesmo: origem oficial +
-SHA-256 conferindo = arquivo é o publicado, e o código-fonte aberto permite a
-qualquer pessoa auditar o que ele faz. Hash diferente = apague sem executar.
+Otimizador mexe em registro, serviço e pasta de sistema; antivírus pode sinalizar esse comportamento de forma genérica (alerta por "heurística"), ainda mais sem assinatura digital. O procedimento é o mesmo: origem oficial + SHA-256 conferindo = é o arquivo publicado, e o código aberto deixa qualquer um auditar o que ele faz. Código diferente = apaga sem executar.
 
-## 4. O que o app faz — e o que ele nunca faz
+## O que o app faz — e o que nunca faz
 
-### O que ele faz (sempre com explicação na tela)
+O que ele faz, sempre com explicação na tela e só quando você aciona:
 
-- Lê o estado atual dos ajustes do Windows e mostra ligado/desligado de verdade.
-- Aplica/desfaz ajustes **que você acionar**, cada um com descrição, aviso de
-  efeito colateral e selo de recomendação.
-- Executa reparos oficiais do Windows (DISM, SFC, CHKDSK, TRIM) quando você pede.
-- Limpa arquivos temporários e caches nas categorias que você selecionar.
-- Instala aplicativos **selecionados por você** via `winget`, o gerenciador
-  oficial da Microsoft.
-- Guarda histórico local das alterações para você desfazer item a item.
+- Lê o estado atual dos ajustes do Windows e mostra ligado/desligado de verdade
+- Aplica e desfaz os ajustes que você ligar, cada um com descrição, aviso e recomendação
+- Roda os reparos oficiais do Windows (DISM, SFC, CHKDSK, TRIM) quando você pede
+- Limpa temporários e caches nas categorias que você selecionar
+- Instala os programas que você marcar, pelo winget oficial da Microsoft
+- Guarda um histórico local das alterações pra você desfazer item a item
 
-### O que ele nunca faz (compromissos permanentes do projeto)
+O que ele nunca faz — são compromissos permanentes do projeto, valem pra contribuição também:
 
-- ❌ Desativar o **antivírus** (Microsoft Defender) ou qualquer proteção dele.
-- ❌ Desativar o **UAC** (o pedido de permissão de administrador).
-- ❌ Desativar o **HVCI / isolamento de núcleo** (integridade de memória).
-- ❌ Esvaziar a **Lixeira** automaticamente — nem no Boost, nem na Limpeza.
-- ❌ Exigir **conta, mensalidade ou pagamento**; reverter ajustes ao fechar.
-- ❌ Coletar ou enviar **dados pessoais**; o app não tem telemetria própria e
-  funciona offline (exceto winget e testes de rede que você acionar).
-- ❌ Instalar qualquer coisa **escondido** ou sem a sua seleção.
+- Desativar o antivírus (Microsoft Defender) ou qualquer proteção dele
+- Desativar o UAC, o pedido de permissão de administrador
+- Desativar o HVCI / isolamento de núcleo (integridade de memória)
+- Esvaziar a Lixeira automaticamente, nem no Boost nem na Limpeza
+- Exigir conta, mensalidade ou pagamento, ou reverter ajuste ao fechar
+- Coletar ou enviar dado pessoal — não tem telemetria própria e funciona offline, exceto winget e testes de rede que você acionar
+- Instalar qualquer coisa escondido ou sem a sua seleção
 
-Essas regras também valem para contribuições da comunidade — veja o
-[CONTRIBUTING.md](../CONTRIBUTING.md).
+## Não quer confiar no executável? Compila o seu
 
-## 5. Não quer confiar no executável? Compile o seu
-
-Como o código é aberto (licença MIT), você pode gerar o executável a partir do
-código-fonte e usar esse, em vez do arquivo da Release. Você só precisa do
-[.NET 8 SDK](https://dotnet.microsoft.com/pt-br/download/dotnet/8.0):
+O código é aberto (licença MIT), então dá pra gerar o executável a partir do código-fonte e usar esse em vez do arquivo da Release. Só precisa do [.NET 8 SDK](https://dotnet.microsoft.com/pt-br/download/dotnet/8.0):
 
 ```powershell
-git clone <URL-DO-REPOSITORIO>
-cd <PASTA-DO-REPOSITORIO>
+git clone https://github.com/yG4BO/impulso-otimizador.git
+cd impulso-otimizador\src
 dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true
 ```
 
-O executável gerado fica em
-`bin\Release\net8.0-windows\win-x64\publish\Impulso.exe`.
-É exatamente o processo usado para gerar os arquivos das Releases.
+O executável sai em `bin\Release\net8.0-windows\win-x64\publish\Impulso.exe`. É o mesmo processo que gera os arquivos das Releases.
 
-> Observação honesta: o hash do seu build pode não ser idêntico ao da Release
-> mesmo com o mesmo código (caminhos de compilação e metadados influenciam o
-> binário). A garantia aqui é outra: você sabe **exatamente** qual código está
-> executando, porque ele foi compilado na sua máquina.
+Um aviso honesto: o hash do seu build pode não ser idêntico ao da Release mesmo com o mesmo código, porque caminho de compilação e metadados influenciam o binário. A garantia aqui é outra — você sabe exatamente qual código está executando, porque compilou na sua máquina.
 
-## 6. Por que o app pede administrador?
+## Por que pede administrador?
 
-Porque o próprio Windows exige privilégio elevado para as tarefas que um
-otimizador faz: gravar ajustes do sistema, rodar DISM/SFC/CHKDSK, gerenciar
-serviços e inicialização, limpar pastas do sistema e instalar apps para todos
-os usuários via winget. O pedido aparece na abertura (UAC) para nenhuma operação
-falhar no meio. O app usa esse privilégio apenas nas ações que você aciona na
-interface. Detalhes no [SECURITY.md](../SECURITY.md).
+Porque o próprio Windows exige privilégio elevado pras tarefas que um otimizador faz: gravar ajuste de sistema, rodar DISM/SFC/CHKDSK, gerenciar serviço e inicialização, limpar pasta de sistema e instalar programa pra todos os usuários pelo winget. O pedido aparece na abertura (UAC) pra nenhuma operação falhar no meio. O app usa esse privilégio só nas ações que você aciona na interface. Detalhes no [SECURITY.md](../SECURITY.md).
 
-## 7. Boas práticas ao usar qualquer otimizador (inclusive este)
+## Boas práticas com qualquer otimizador (inclusive este)
 
-1. Baixe **só da fonte oficial** e confira o **SHA-256**.
-2. Crie um **ponto de restauração** antes de aplicar vários ajustes
-   (o onboarding da v10 oferece isso).
-3. Leia a **explicação e o aviso** de cada item; comece pelos selos
-   **RECOMENDADO**.
-4. Aplique em **lotes pequenos** e use o PC entre eles — assim, se algo ficar
-   estranho, você sabe o que desfazer (e o histórico ajuda nisso).
-5. Desconfie de promessas milagrosas e de "otimizadores" que pedem para
-   desativar o antivírus. Este projeto faz o oposto, de propósito.
+1. Baixa só da fonte oficial e confere o SHA-256.
+2. Cria um ponto de restauração antes de aplicar vários ajustes — o app oferece na primeira abertura.
+3. Lê a explicação e o aviso de cada item; começa pelos marcados como RECOMENDADO.
+4. Aplica em lotes pequenos e usa o PC entre eles. Se algo ficar estranho, você sabe o que desfazer — e o Histórico ajuda nisso.
+5. Desconfia de promessa milagrosa e de "otimizador" que pede pra desativar o antivírus. Este projeto faz o oposto, de propósito.
 
-## 8. Encontrou um problema de segurança?
+## Achou um problema de segurança?
 
-Não publique os detalhes em issue aberta. Siga o canal privado descrito no
-[SECURITY.md](../SECURITY.md). Relatos de segurança têm prioridade máxima.
+Não publica os detalhes numa issue aberta. Segue o canal privado descrito no [SECURITY.md](../SECURITY.md). Relato de segurança tem prioridade máxima aqui.

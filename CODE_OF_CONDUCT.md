@@ -1,36 +1,22 @@
-# Código de Conduta
+# Código de conduta
 
-Queremos que o **Impulso** seja um projeto acolhedor para quem usa,
-relata problemas e contribui — inclusive para quem está começando.
+Quero que o Impulso seja um projeto tranquilo pra quem usa, relata problema e contribui — inclusive pra quem está começando e ainda não sabe os termos certos.
 
-## Nossos compromissos
+O básico:
 
-- Tratar todas as pessoas com respeito, independentemente de experiência,
-  idade, origem, gênero, orientação, religião, deficiência ou qualquer outra
-  característica pessoal.
-- Criticar ideias e código, nunca pessoas.
-- Aceitar críticas construtivas com boa vontade e explicar decisões com calma.
-- Ajudar quem chega: nenhuma pergunta é "boba demais" se feita com respeito.
-- Não publicar dados pessoais de ninguém (nem os seus: cuidado com capturas de
-  tela que mostrem nomes, e-mails ou documentos).
+- Trata todo mundo com respeito, independente de experiência, idade, origem, gênero, orientação, religião, deficiência ou qualquer outra característica pessoal.
+- Critica ideia e código, nunca a pessoa.
+- Aceita crítica construtiva numa boa e explica suas decisões com calma.
+- Ajuda quem chegou agora. Pergunta nenhuma é "boba demais" se for feita com respeito.
+- Não publica dado pessoal de ninguém — nem o seu. Cuidado com print mostrando nome, e-mail ou documento.
 
-## Comportamentos inaceitáveis
+Não rola:
 
-- Assédio, insultos, humilhação, perseguição ou comentários discriminatórios.
+- Assédio, insulto, humilhação, perseguição ou comentário discriminatório.
 - Linguagem sexualizada ou conteúdo impróprio nos espaços do projeto.
-- Spam, divulgação não solicitada ou tentativa de aplicar golpes em nome do
-  projeto (por exemplo, distribuir versões modificadas do app como se fossem
-  oficiais).
-- Incentivar práticas que violem as regras de segurança do projeto
-  (desativar antivírus, UAC ou HVCI) como se fossem recomendação oficial.
+- Spam, divulgação não pedida ou golpe usando o nome do projeto — por exemplo, distribuir versão modificada do app como se fosse a oficial.
+- Empurrar prática que quebra as regras de segurança do projeto (desativar antivírus, UAC, HVCI) como se fosse recomendação oficial.
 
-## Aplicação
+Se algo disso acontecer, eu posso editar, ocultar ou remover comentário, issue e contribuição, e bloquear quem insistir. Pra relatar, usa os canais do repositório — ou o canal privado do [SECURITY.md](SECURITY.md) se o assunto for sensível. Trato com discrição.
 
-O mantenedor pode editar, ocultar ou remover comentários, issues e contribuições
-que violem este código, e pode bloquear participantes em casos graves ou
-repetidos. Relatos de violação podem ser feitos pelos canais de contato do
-repositório (issues, ou o canal privado descrito no [SECURITY.md](SECURITY.md)
-quando o assunto for sensível). Os relatos serão tratados com discrição.
-
-Este código é uma versão resumida e adaptada, em português, do espírito do
-[Contributor Covenant](https://www.contributor-covenant.org/pt-br/version/2/1/code_of_conduct/).
+Este texto é uma versão curta e adaptada, em português, do espírito do [Contributor Covenant](https://www.contributor-covenant.org/pt-br/version/2/1/code_of_conduct/).
