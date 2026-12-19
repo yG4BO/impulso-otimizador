@@ -1,0 +1,45 @@
+OTIMIZADOR DO GABRIEL v10.0 — LEIA-ME
+====================================
+
+O que é
+-------
+Programa gratuito para deixar o Windows 10/11 (64 bits) mais leve e rápido:
+ajustes explicados um a um (todos reversíveis), Boost com relatório, limpeza
+de temporários (a Lixeira nunca é tocada), manutenção, memória, inicialização,
+jogos, instalação de apps, testes, cores da tela e histórico de ações com
+desfazer por item.
+
+Sem conta, sem mensalidade. O programa NÃO desativa antivírus, UAC nem
+proteções do sistema (HVCI etc.) e pede permissão de administrador ao abrir,
+porque vários ajustes mexem no registro e em serviços do Windows.
+
+Como usar sem instalar
+----------------------
+Basta executar Impulso.exe. Na primeira abertura ele mostra as
+boas-vindas, recomenda criar um ponto de restauração e oferece aplicar só
+os ajustes marcados como RECOMENDADO (com revisão da lista antes).
+
+Como gerar o instalador (Windows)
+---------------------------------
+1. Instale o Inno Setup 6 (jrsoftware.org).
+2. Deixe Impulso.exe na pasta acima desta (impulso-otimizador\).
+3. Abra Impulso.iss no Inno Setup Compiler e clique em Compile,
+   ou rode:  ISCC.exe Impulso.iss
+4. O instalador sai em instalador\saida\Impulso-v10-instalador.exe
+
+Aviso do SmartScreen
+--------------------
+O executável não tem assinatura digital paga, então o Windows pode mostrar
+"O Windows protegeu o seu PC" na primeira execução em um PC novo.
+Se você recebeu o arquivo de quem confia: clique em "Mais informações" e
+depois em "Executar assim mesmo".
+
+Dados locais
+------------
+Configuração (tamanho da janela, perfil de cor, boas-vindas já vistas) e
+histórico de ações ficam em %AppData%\Impulso (config.json e
+historico.json). Nada é enviado para a internet pelo programa.
+Desinstalar não apaga essa pasta; apague manualmente se quiser zerar tudo.
+
+Uso por sua conta e risco: os ajustes são reversíveis e explicados na tela,
+mas crie o ponto de restauração recomendado antes de aplicar em lote.
