@@ -16,7 +16,7 @@ Não sabe se seu Windows é 64 bits? Configurações → Sistema → Sobre, em "
 ## Baixando
 
 1. Na página do projeto no GitHub, clica em **Releases**.
-2. Na versão mais recente (v10.0), baixa o `Impulso-v10.zip`. É o recomendado, menor pra baixar. Se a Release tiver o `Impulso.exe` avulso e você preferir, pode ser ele.
+2. Na versão mais recente (v12.0), baixa o `Impulso-v12.0.zip`. É o recomendado, menor pra baixar. Se a Release tiver o `Impulso.exe` avulso e você preferir, pode ser ele.
 3. Baixa também o `checksums.txt` da mesma Release. É com ele que você confere se o arquivo chegou intacto e é o oficial.
 
 Baixa só daqui. Site de terceiro, grupo de mensagem e link encurtado são o caminho clássico pra versão adulterada de programa gratuito.
@@ -24,7 +24,7 @@ Baixa só daqui. Site de terceiro, grupo de mensagem e link encurtado são o cam
 ## Extraindo
 
 1. Abre a pasta Downloads.
-2. Botão direito no `Impulso-v10.zip` → **Extrair tudo** → **Extrair**.
+2. Botão direito no `Impulso-v12.0.zip` → **Extrair tudo** → **Extrair**.
 3. Vai aparecer uma pasta com o `Impulso.exe` dentro.
 
 Dica: move essa pasta pra um lugar definitivo (Documentos, Área de Trabalho) antes de criar atalho, senão o atalho quebra quando você mexer nos Downloads.
@@ -38,7 +38,7 @@ Leva menos de um minuto e garante que o que você baixou é exatamente o que eu 
 3. Roda o comando do arquivo que você baixou:
 
    ```powershell
-   Get-FileHash .\Impulso-v10.zip -Algorithm SHA256
+   Get-FileHash .\Impulso-v12.0.zip -Algorithm SHA256
    ```
 
    ```powershell

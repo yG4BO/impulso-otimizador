@@ -2,6 +2,51 @@
 
 Registro do que mudou em cada versão do Impulso, da primeira até a atual.
 
+## 12.0 — 20/12/2026
+
+- **Remover apps pré-instalados**: tela nova que lista os apps que vieram com o Windows com selo de segurança (seguro remover / cuidado / protegido). Protegido — Store, Defender, menu Iniciar, winget e frameworks — nem caixa de seleção tem. Remove um a um, confere se sumiu de verdade e dá pra reinstalar pela Microsoft Store
+- **Benchmark antes/depois**: medição rápida de CPU, RAM e disco (uns 10 segundos) pra comparar o mesmo PC antes e depois do Boost ou dos ajustes. É estimativa pra comparar, não benchmark profissional — e o histórico de medições fica salvo
+- **Relatório "PC do cliente" em PDF**: gera um PDF bonitinho com o hardware, a saúde do PC, o que foi feito e o antes/depois, pra entregar pra quem você formatou/otimizou o PC. Gerado no próprio app, sem programa externo
+- **Perfis nomeados**: salva conjuntos de ajustes com nome (ex.: "PC do cliente", "meu PC gamer"), aplica com prévia do que vai mudar, confirmação e ponto de restauração antes. Dá pra exportar e importar
+- **Bandeja e atalhos globais**: opção de fechar minimizando pra bandeja (perto do relógio), com menu rápido. Ctrl+Alt+I traz o Impulso pra frente de qualquer programa e Ctrl+Alt+L libera memória
+- **Teste automático do catálogo**: `Impulso.exe --selftest` valida sem abrir a interface — nomes únicos, chave/valor/tipo de cada ajuste, grupo/descrição/motivo em todos, nenhum item proibido (Defender, UAC, HVCI, Lixeira), os 60 ícones embutidos e a versão. A release no GitHub roda esse teste antes de publicar qualquer arquivo; se falhar, não sai release
+- **Ícones embutidos no código**: eu converti os ícones reais dos 60 apps pra base64 direto no código-fonte, pra fonte ficar 100% texto e eu publicar sem arquivo binário junto (na tela eles continuam os mesmos)
+
+## 11.4.1 — 20/12/2026
+
+- **Correção do crash de abertura da v11.4**: o checkbox novo (e a barra de progresso) pediam fundo transparente sem declarar suporte, e o Windows derrubava o app ao abrir. Agora o suporte é declarado antes da cor e quem pinta o fundo é o tema (cor/gradiente do card), sem transparência de verdade
+
+## 11.4 — 20/12/2026
+
+- **Aviso de versão nova**: ao abrir, o app consulta a release mais recente aqui no GitHub (só essa consulta, sem enviar dado nenhum) e avisa no Painel e na tela Sobre se saiu uma versão mais nova, com botão pra página oficial. Ele não baixa nem instala nada sozinho — e dá pra desligar a consulta em Sobre > Atualizações
+- **Meu PC detalhado**: abas com visão geral, CPU, RAM pente a pente (rodando vs. nominal, slots, dual channel inferido com o rótulo honesto), discos com tipo/interface e SMART básico, placa-mãe e BIOS, vídeo e monitor, Windows e segurança (Secure Boot/TPM). O que não der pra ler aparece como "não detectado", sem chute. O relatório exportado agora traz tudo isso
+- **Correções visuais**: checkbox desenhado no tema (o nativo aparecia como quadradinho cinza), botão sem cantinho branco, faixa de categoria arredondada sem barra preta e gaveta do registro sólida, sem degradê cinza
+- Instalador (Inno Setup) atualizado pra v11.4 e workflow do GitHub Actions que compila exe, zip, instalador e checksums numa tag
+
+## 11.3 — 20/12/2026
+
+- **Passo a passo ao vivo**: toda operação longa mostra cada etapa na hora, a saída do comando chega linha a linha no registro, a gaveta abre sozinha e dá pra cancelar onde é seguro (winget e comandos comuns; DISM/SFC/CHKDSK não oferecem cancelamento pra não parar no meio)
+- Alerta de RAM corrigido: quando a BIOS reporta os campos invertidos, o menor valor é o que está rodando e o maior é o do pente — o aviso de XMP/DOCP desligado volta a aparecer
+- Tela cheia de verdade: o conteúdo escala e centraliza em monitor grande, em vez de ficar preso no canto
+
+## 11.2 — 20/12/2026
+
+- **Ícones reais dos 60 apps** na tela Instalar Apps (PNG oficial de cada programa, embutido no exe)
+- Menu lateral redesenhado, arredondado e sem o bug quadrado de pintura
+
+## 11.1 — 20/12/2026
+
+- Fundo quase-preto azulado sólido (preto puro ficava transparente em alguns PCs com mods de interface)
+- Cantos mais arredondados, mais respiro entre os itens e detecção melhor do alerta de XMP da RAM
+
+## 11.0 — 20/12/2026
+
+- Visual novo: menu agrupado por assunto, Painel com alertas do que vale olhar (RAM fora da velocidade do pente, single channel, disco apertado), registro recolhido em gaveta e tela Sobre
+
+## 10.1 — 20/12/2026
+
+- **Correções de confiança**: histórico só registra sucesso depois de verificar o resultado de verdade, desfazer restaura o valor que você tinha antes (não um padrão chutado), limpeza sem seguir junções/symlinks e só com temporário de mais de 24h, serviço do Windows Update sempre religado (try/finally), log de erros em arquivo, confirmações antes do que é destrutivo e instância única do app
+
 ## 10.0 — primeira versão pública
 
 Antes de publicar, troquei o nome do projeto de "Otimizador do Gabriel" pra Impulso. A versão continua 10.0 porque nenhuma anterior tinha sido publicada — até aqui era só eu usando no meu PC.

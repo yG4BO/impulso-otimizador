@@ -7,6 +7,7 @@ using System.IO;
 using System.Linq;
 using System.Management;
 using System.Runtime.InteropServices;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using Microsoft.Win32;
@@ -15,13 +16,68 @@ namespace Impulso
 {
     static class Program
     {
+        static Mutex? mutexInstancia;
+
         [STAThread]
-        static void Main()
+        static int Main(string[] args)
         {
-            Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
-            Application.EnableVisualStyles();
-            Application.SetCompatibleTextRenderingDefault(false);
-            Application.Run(new Janela());
+            // v12: teste automático do catálogo, sem interface.
+            if (SelfTest.Pedido(args)) return SelfTest.Executar(args);
+
+            // Instancia unica: duas aberturas disputariam config/historico.
+            bool novaInstancia;
+            try
+            {
+                mutexInstancia = new Mutex(true, @"Local\ImpulsoOtimizador_UnicaInstancia", out novaInstancia);
+            }
+            catch (UnauthorizedAccessException) { novaInstancia = false; }
+            if (!novaInstancia)
+            {
+                // v12: avisa a instância aberta para trazer a janela pra
+                // frente (funciona mesmo escondida na bandeja). Só mostra
+                // aviso se o sinal não chegar (ex.: abertura simultânea).
+                if (SinalSegundaInstancia.TentarAvisar()) return 0;
+                MessageBox.Show("O Impulso já está aberto. Use a janela que já está aberta " +
+                                "(ela pode estar minimizada na barra de tarefas ou na bandeja; " +
+                                "Ctrl+Alt+I traz ela de volta).",
+                                "Impulso " + ImpulsoInfo.VersaoCompleta,
+                                MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return 0;
+            }
+            SinalSegundaInstancia.Criar();
+            // Tratadores globais: erro vira log em arquivo + aviso amigavel,
+            // nunca fechamento silencioso.
+            Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
+            Application.ThreadException += (s, e) =>
+                LogArquivo.AvisarErroAmigavel("Erro na interface", e.Exception);
+            AppDomain.CurrentDomain.UnhandledException += (s, e) =>
+            {
+                var ex = e.ExceptionObject as Exception;
+                if (ex != null) LogArquivo.AvisarErroAmigavel("Erro inesperado", ex);
+                else LogArquivo.Registrar("Erro inesperado (sem excecao)", null, e.ExceptionObject?.ToString());
+            };
+            System.Threading.Tasks.TaskScheduler.UnobservedTaskException += (s, e) =>
+            {
+                LogArquivo.Registrar("Erro em tarefa em segundo plano", e.Exception);
+                e.SetObserved();
+            };
+            try
+            {
+                Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
+                Application.EnableVisualStyles();
+                Application.SetCompatibleTextRenderingDefault(false);
+                Application.Run(new Janela());
+            }
+            catch (Exception ex)
+            {
+                LogArquivo.AvisarErroAmigavel("Erro ao abrir o Impulso", ex);
+            }
+            finally
+            {
+                try { mutexInstancia.ReleaseMutex(); } catch { }
+                mutexInstancia.Dispose();
+            }
+            return 0;
         }
     }
 
@@ -74,7 +130,12 @@ namespace Impulso
 
     static class Cores
     {
-        public static Color BG = Color.Black;
+        // v11.1: NAO usar preto puro (Color.Black). No PC do Gabriel as areas
+        // de preto puro ficavam translucidas (dava pra ver a janela de tras),
+        // enquanto sidebar/cards em azul bem escuro pintavam solidos: algo no
+        // sistema/mod dele trata preto puro como transparente. Quase-preto
+        // azulado mantem o visual Neon e pinta solido sempre.
+        public static Color BG = Color.FromArgb(7, 9, 17);
         public static Color Lateral = Color.FromArgb(14, 16, 28);
         public static Color Card = Color.FromArgb(22, 25, 44);
         public static Color Borda = Color.FromArgb(48, 54, 88);
@@ -133,8 +194,32 @@ namespace Impulso
     // Botao com cantos arredondados, hover e clique desenhados a mao
     class BotaoRedondo : Button
     {
-        public int Raio = 10;
+        public int Raio = 14; // v11.1: cantos mais arredondados
         bool hover, pressionado;
+        Size regiaoTamanho;
+        int regiaoRaio = -1;
+        // v11.4: recorta o botao no formato arredondado de verdade. Sem isso,
+        // a pintura nativa do Button vazava nos cantos (o cantinho branco
+        // embaixo do "Instalar" no print). Com o recorte, fora do
+        // arredondado aparece o card atras, limpo.
+        void AtualizarRegiao()
+        {
+            if (Width <= 0 || Height <= 0) return;
+            if (regiaoTamanho == Size && regiaoRaio == Raio) return;
+            regiaoTamanho = Size; regiaoRaio = Raio;
+            using (var path = Desenho.Arredondado(
+                       new RectangleF(0, 0, Width, Height), Raio))
+            {
+                var antiga = Region;
+                Region = new Region(path);
+                antiga?.Dispose();
+            }
+        }
+        protected override void OnSizeChanged(EventArgs e)
+        {
+            base.OnSizeChanged(e);
+            AtualizarRegiao();
+        }
         public BotaoRedondo()
         {
             FlatStyle = FlatStyle.Flat;
@@ -148,13 +233,11 @@ namespace Impulso
         protected override void OnMouseLeave(EventArgs e) { hover = false; pressionado = false; Invalidate(); base.OnMouseLeave(e); }
         protected override void OnMouseDown(MouseEventArgs e) { pressionado = true; Invalidate(); base.OnMouseDown(e); }
         protected override void OnMouseUp(MouseEventArgs e) { pressionado = false; Invalidate(); base.OnMouseUp(e); }
-        protected override void OnPaintBackground(PaintEventArgs e)
-        {
-            using (var b = new SolidBrush(Parent != null ? Parent.BackColor : Cores.BG))
-                e.Graphics.FillRectangle(b, ClientRectangle);
-        }
+        protected override void OnPaintBackground(PaintEventArgs e) =>
+            FundoTema.Pintar(e.Graphics, this);
         protected override void OnPaint(PaintEventArgs e)
         {
+            AtualizarRegiao();
             var g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
             Color fundo = BackColor;
@@ -179,10 +262,252 @@ namespace Impulso
         }
     }
 
+
+    // Item do menu lateral desenhado 100% a mao (v11.2). Antes era um Button
+    // com um Icone transparente como filho: o Button pintava o fundo/hover/
+    // foco de forma quadrada atras do arredondamento e o filho transparente
+    // forcava repintura quadrada do pai -- resultado: opcoes quadradas com
+    // bug visual. Aqui nao ha filho nem Button: fundo fora dos cantos e
+    // exatamente a cor da sidebar e o item e um retangulo arredondado real
+    // em todos os estados (normal, hover, pressionado, ativo, foco).
+    class ItemMenu : Control
+    {
+        public string Rotulo = "";
+        public string IconeTipo = "casa";
+        bool _ativo, hover, pressionado;
+        public bool Ativo
+        {
+            get => _ativo;
+            set { if (_ativo != value) { _ativo = value; Invalidate(); } }
+        }
+        public ItemMenu()
+        {
+            Cursor = Cursors.Hand;
+            TabStop = true;
+            Font = new Font("Segoe UI", 10, FontStyle.Bold);
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer |
+                     ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+        }
+        protected override bool ShowFocusCues => false; // sem retangulo de foco quadrado
+        protected override void OnMouseEnter(EventArgs e) { hover = true; Invalidate(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { hover = false; pressionado = false; Invalidate(); base.OnMouseLeave(e); }
+        protected override void OnMouseDown(MouseEventArgs e) { pressionado = true; Focus(); Invalidate(); base.OnMouseDown(e); }
+        protected override void OnMouseUp(MouseEventArgs e) { pressionado = false; Invalidate(); base.OnMouseUp(e); }
+        protected override void OnGotFocus(EventArgs e) { Invalidate(); base.OnGotFocus(e); }
+        protected override void OnLostFocus(EventArgs e) { Invalidate(); base.OnLostFocus(e); }
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            if (e.KeyCode == Keys.Enter || e.KeyCode == Keys.Space)
+            { OnClick(EventArgs.Empty); e.Handled = true; }
+            base.OnKeyDown(e);
+        }
+        protected override void OnPaintBackground(PaintEventArgs e)
+        {
+            using (var b = new SolidBrush(Cores.Lateral))
+                e.Graphics.FillRectangle(b, ClientRectangle);
+        }
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            using (var b = new SolidBrush(Cores.Lateral))
+                g.FillRectangle(b, ClientRectangle);
+            var r = new RectangleF(0.5f, 0.5f, Width - 1, Height - 1);
+            Color fundo = _ativo ? Cores.Card2
+                        : pressionado ? Color.FromArgb(44, 52, 96)
+                        : hover ? Color.FromArgb(38, 44, 82)
+                        : Cores.Lateral;
+            if (fundo != Cores.Lateral)
+                Desenho.Preencher(g, r, 16, fundo);
+            if (_ativo)
+            {
+                // barrinha de destaque arredondada na esquerda
+                Desenho.Preencher(g, new RectangleF(4, 9, 4, Height - 18), 2, Cores.Accent);
+                using (var pen = new Pen(Color.FromArgb(70, Cores.Accent), 1))
+                    Desenho.Contorno(g, r, 16, pen);
+            }
+            else if (Focused)
+            {
+                using (var pen = new Pen(Color.FromArgb(120, Cores.Accent), 1))
+                    Desenho.Contorno(g, r, 16, pen);
+            }
+            // icone desenhado direto no item (sem controle filho)
+            var estado = g.Save();
+            g.TranslateTransform(15, (Height - 24) / 2f);
+            new Icone(IconeTipo, Cores.CorIcone(IconeTipo), 24).DesenharEm(g, 24, 24);
+            g.Restore(estado);
+            TextRenderer.DrawText(g, Rotulo, Font,
+                new Rectangle(49, 0, Width - 55, Height),
+                _ativo ? Cores.Accent : Cores.Texto,
+                TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine |
+                TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+        }
+    }
+
+    // Icone real do app (tela Instalar Apps, v11.2): PNG oficial de cada
+    // programa embutido no exe (sem internet no PC do usuario), sobre um
+    // quadrado arredondado neutro claro para funcionar no tema escuro
+    // (icones pretos/escuros e com fundo branco ficam legiveis). Desde a
+    // v12 os PNGs vao em base64 no codigo-fonte (IconesAppsDados.cs),
+    // para o fonte ser 100% texto e publicar sem binarios.
+    // Se o icone faltar, cai para o icone generico desenhado.
+    class IconeApp : Control
+    {
+        internal static readonly Dictionary<string, string> SlugPorId = new Dictionary<string, string>
+        {
+                { "Discord.Discord", "discord" },
+                { "Valve.Steam", "steam" },
+                { "EpicGames.EpicGamesLauncher", "epic" },
+                { "GOG.Galaxy", "gog" },
+                { "OBSProject.OBSStudio", "obs" },
+                { "ShareX.ShareX", "sharex" },
+                { "Telegram.TelegramDesktop", "telegram" },
+                { "WhatsApp.WhatsApp", "whatsapp" },
+                { "Zoom.Zoom", "zoom" },
+                { "Microsoft.Teams", "teams" },
+                { "SlackTechnologies.Slack", "slack" },
+                { "Microsoft.VisualStudioCode", "vscode" },
+                { "Git.Git", "git" },
+                { "OpenJS.NodeJS.LTS", "node" },
+                { "Python.Python.3.12", "python" },
+                { "JetBrains.IntelliJIDEA.Community", "intellij" },
+                { "GitHub.GitHubDesktop", "github-desktop" },
+                { "TheDocumentFoundation.LibreOffice", "libreoffice" },
+                { "Adobe.Acrobat.Reader.64-bit", "acrobat" },
+                { "Notepad++.Notepad++", "notepadpp" },
+                { "SumatraPDF.SumatraPDF", "sumatra" },
+                { "Microsoft.PowerToys", "powertoys" },
+                { "Microsoft.Sysinternals.Suite", "sysinternals" },
+                { "Microsoft.WindowsTerminal", "terminal" },
+                { "Microsoft.PowerShell", "powershell" },
+                { "REALiX.HWiNFO", "hwinfo" },
+                { "TechPowerUp.GPU-Z", "gpuz" },
+                { "CPUID.CPU-Z", "cpuz" },
+                { "CrystalDewWorld.CrystalDiskInfo", "crystaldiskinfo" },
+                { "CrystalDewWorld.CrystalDiskMark", "crystaldiskmark" },
+                { "WiresharkFoundation.Wireshark", "wireshark" },
+                { "Oracle.VirtualBox", "virtualbox" },
+                { "Mojang.MinecraftLauncher", "minecraft" },
+                { "ElectronicArts.EADesktop", "ea" },
+                { "Ubisoft.Connect", "ubisoft" },
+                { "Unity.UnityHub", "unity" },
+                { "VideoLAN.VLC", "vlc" },
+                { "Spotify.Spotify", "spotify" },
+                { "clsid2.mpc-hc", "mpchc" },
+                { "Audacity.Audacity", "audacity" },
+                { "HandBrake.HandBrake", "handbrake" },
+                { "GIMP.GIMP", "gimp" },
+                { "BlenderFoundation.Blender", "blender" },
+                { "7zip.7zip", "7zip" },
+                { "qBittorrent.qBittorrent", "qbittorrent" },
+                { "KeePassXCTeam.KeePassXC", "keepassxc" },
+                { "Bitwarden.Bitwarden", "bitwarden" },
+                { "Rufus.Rufus", "rufus" },
+                { "voidtools.Everything", "everything" },
+                { "PuTTY.PuTTY", "putty" },
+                { "WinSCP.WinSCP", "winscp" },
+                { "Google.Chrome", "chrome" },
+                { "Mozilla.Firefox", "firefox" },
+                { "Brave.Brave", "brave" },
+                { "Microsoft.Edge", "edge" },
+                { "Docker.DockerDesktop", "docker" },
+                { "Jellyfin.Jellyfin", "jellyfin" },
+                { "Plex.PlexMediaServer", "plex" },
+                { "Syncthing.Syncthing", "syncthing" },
+                { "Tailscale.Tailscale", "tailscale" }
+        };
+        static readonly Dictionary<string, Image> Cache = new Dictionary<string, Image>();
+        readonly Image imagem;
+        readonly string iconeGenerico;
+        public IconeApp(string idWinget, string iconeGenerico)
+        {
+            this.iconeGenerico = iconeGenerico;
+            Size = new Size(40, 40);
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer |
+                     ControlStyles.UserPaint, true);
+            string slug;
+            if (SlugPorId.TryGetValue(idWinget, out slug))
+            {
+                if (!Cache.TryGetValue(slug, out imagem))
+                {
+                    try
+                    {
+                        string base64;
+                        if (IconesAppsDados.Base64PorSlug.TryGetValue(slug, out base64))
+                        {
+                            byte[] png = Convert.FromBase64String(base64);
+                            using (var stream = new MemoryStream(png))
+                            using (var tmp = Image.FromStream(stream))
+                                imagem = new Bitmap(tmp);
+                        }
+                    }
+                    catch { imagem = null; }
+                    Cache[slug] = imagem;
+                }
+            }
+        }
+        protected override void OnPaintBackground(PaintEventArgs e) =>
+            FundoTema.Pintar(e.Graphics, this);
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            var r = new RectangleF(0.5f, 0.5f, Width - 1, Height - 1);
+            Desenho.Preencher(g, r, 11, Color.FromArgb(235, 238, 245));
+            if (imagem != null)
+            {
+                using (var path = Desenho.Arredondado(r, 11))
+                {
+                    var estado = g.Save();
+                    g.SetClip(path);
+                    g.DrawImage(imagem, new RectangleF(3, 3, Width - 6, Height - 6));
+                    g.Restore(estado);
+                }
+            }
+            else
+            {
+                var estado = g.Save();
+                g.TranslateTransform(6, 6);
+                new Icone(iconeGenerico, Cores.CorIcone(iconeGenerico), 28).DesenharEm(g, 28, 28);
+                g.Restore(estado);
+            }
+            using (var pen = new Pen(Color.FromArgb(60, 0, 0, 0), 1))
+                Desenho.Contorno(g, r, 11, pen);
+        }
+    }
+
+    // Painel que SEMPRE pinta o fundo solido (v11.1). Panel comum pode deixar
+    // area sem pintar ao redimensionar/rolar (AutoScroll) e ai aparece o que
+    // esta atras da janela. Aqui OnPaintBackground + OnPaint preenchem tudo
+    // com a BackColor solida, sem depender de transparencia.
+    class PainelSolido : Panel
+    {
+        public PainelSolido()
+        {
+            DoubleBuffered = true;
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer |
+                     ControlStyles.ResizeRedraw, true);
+            BackColor = Cores.BG;
+        }
+        Color FundoSolido => BackColor == Color.Transparent ? Cores.BG : BackColor;
+        protected override void OnPaintBackground(PaintEventArgs e)
+        {
+            using (var b = new SolidBrush(FundoSolido))
+                e.Graphics.FillRectangle(b, ClientRectangle);
+        }
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            using (var b = new SolidBrush(FundoSolido))
+                e.Graphics.FillRectangle(b, ClientRectangle);
+            base.OnPaint(e); // dispara handlers Paint (ex.: gradiente do cabecalho)
+        }
+    }
+
     // Card arredondado com sombra suave, gradiente e linha neon no topo
     class PainelRedondo : Panel
     {
-        public int Raio = 14;
+        public int Raio = 22; // v11.1: cards bem arredondados
         public bool Sombra = true;
         public bool NeonTopo = true;
         public Color CorFundoPai = Cores.BG;
@@ -263,32 +588,35 @@ namespace Impulso
 
         Hardware hw = new Hardware();
         Dictionary<string, Panel> paineis = new Dictionary<string, Panel>();
-        Panel conteudo = new Panel();
+        Panel conteudo = new PainelSolido();
         TextBox log = new TextBox();
-        Label ramPainel = new Label();
-        Label ramMemoria = new Label();
-        Label ramPctGrande = new Label();
-        Label ramPctMemoria = new Label();
-        Panel barraLog = new Panel();
+        Label ramPainel = new Etiqueta();
+        Label ramMemoria = new Etiqueta();
+        Label ramPctGrande = new Etiqueta();
+        Label ramPctMemoria = new Etiqueta();
+        Panel barraLog = new PainelSolido();
         PainelRedondo logWrap = new PainelRedondo();
         BotaoRedondo btnLog = new BotaoRedondo();
-        bool logAberto = true;
+        bool logAberto = false; // v11: log recolhido por padrao (gaveta)
+        int errosLogNaoVistos = 0;
+        Label rotuloLog = new Etiqueta();
+        Label? saudeResumoLabel;
         float scoreExibido = 0, ramPctExibido = 0;
         System.Windows.Forms.Timer timerAnim = new System.Windows.Forms.Timer { Interval = 16 };
         Panel medidor = new Panel();
-        Panel listaProc = new Panel();
-        CheckBox chkAuto = new CheckBox();
-        CheckBox chkJogo = new CheckBox();
+        Panel listaProc = new PainelSolido();
+        CaixaMarcacao chkAuto = new CaixaMarcacao();
+        CaixaMarcacao chkJogo = new CaixaMarcacao();
         int score = 0;
         int ramPct = 0;
         Panel barraRam = new Panel();
-        Dictionary<string, Button> botoesMenu = new Dictionary<string, Button>();
+        Dictionary<string, ItemMenu> botoesMenu = new Dictionary<string, ItemMenu>();
         string ultimoJogo = "";
         System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer();
 
         public Janela()
         {
-            Text = "Impulso v10.0";
+            Text = "Impulso " + ImpulsoInfo.VersaoCompleta;
             try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
             AutoScaleMode = AutoScaleMode.Dpi;
             Size = new Size(1220, 800);
@@ -301,6 +629,10 @@ namespace Impulso
                 Size = new Size(config.Largura, config.Altura);
             BackColor = Cores.BG;
             ForeColor = Cores.Texto;
+            Opacity = 1.0; // v11.1: janela sempre opaca, sem transparencia
+            DoubleBuffered = true;
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer |
+                     ControlStyles.ResizeRedraw, true);
             Font = new Font("Segoe UI", 10);
             hw = DetectarHardware();
             Catalogo.Todos.AddRange(CatalogoExtra.Itens());
@@ -319,12 +651,17 @@ namespace Impulso
             MontarAjustes("Teclado", "Menos input lag e nenhum atalho abrindo no meio da partida.");
             MontarJogos();
             MontarInstalarApps();
+            MontarRemoverApps();
             MontarTestes();
+            MontarBenchmark();
             MontarCheckup();
             MontarCores();
             MontarHistorico();
             MontarFerramentas();
             MontarExtrasFerramentas();
+            MontarSobre();
+            MontarEtapa2V12();          // v12: PDF do cliente, perfis nomeados, bandeja
+            InicializarBandejaEAtalhos();
             Mostrar("Painel");
             AjustarLayoutResponsivo();
             Resize += (s2, e2) => AjustarLayoutResponsivo();
@@ -332,15 +669,59 @@ namespace Impulso
             {
                 if (config.Maximizado) WindowState = FormWindowState.Maximized;
                 AjustarLayoutResponsivo();
+                EscurecerRolagens(this);
                 ReaplicarPerfilCorSalvo();
                 MostrarOnboarding(false);
+                // v11.4: checa versao nova em segundo plano (sem travar a
+                // abertura e sem erro visivel se estiver offline).
+                if (config.VerificarAtualizacoes)
+                    _ = VerificarAtualizacaoAsync(manual: false);
             };
             FormClosing += (s2, e2) => SalvarEstadoJanela();
             AtualizarTelemetria();
-            Log("v10.0 pronta. Hardware detectado: " + hw.CPU + " | " + hw.GPU + " | " + hw.RamGB + " GB RAM | " + hw.Disco);
+            Log(ImpulsoInfo.VersaoCompleta + " pronta. Hardware detectado: " + hw.CPU + " | " + hw.GPU + " | " + hw.RamGB + " GB RAM | " + hw.Disco);
             timer.Interval = 5000;
             timer.Tick += (s, e) => Vigiar();
             timer.Start();
+        }
+
+        // v11.1: fundo da janela sempre solido, pintado por nos.
+        protected override void OnPaintBackground(PaintEventArgs e)
+        {
+            using (var b = new SolidBrush(Cores.BG))
+                e.Graphics.FillRectangle(b, ClientRectangle);
+        }
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            using (var b = new SolidBrush(Cores.BG))
+                e.Graphics.FillRectangle(b, ClientRectangle);
+            base.OnPaint(e);
+        }
+        // Nunca janela em camada translucida (WS_EX_LAYERED/TRANSPARENT).
+        protected override CreateParams CreateParams
+        {
+            get
+            {
+                var cp = base.CreateParams;
+                cp.ExStyle &= ~0x00080000; // WS_EX_LAYERED
+                cp.ExStyle &= ~0x00000020; // WS_EX_TRANSPARENT
+                return cp;
+            }
+        }
+        [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int valor, int tamanho);
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            try
+            {
+                // Sem backdrop Mica/Acrylic do Windows 11 atras do conteudo:
+                // DWMWA_SYSTEMBACKDROP_TYPE (38) = DWMSBT_NONE (1).
+                int nenhum = 1;
+                DwmSetWindowAttribute(Handle, 38, ref nenhum, sizeof(int));
+                int escuro = 1; // DWMWA_USE_IMMERSIVE_DARK_MODE (20)
+                DwmSetWindowAttribute(Handle, 20, ref escuro, sizeof(int));
+            }
+            catch { }
         }
 
         // ---------- Hardware ----------
@@ -389,6 +770,86 @@ namespace Impulso
             catch { }
             return Math.Round(doNome > 0 ? doNome : maior, 1);
         }
+        // Velocidades da RAM por duas fontes (v11.1):
+        // 1) Win32_PhysicalMemory: Speed = nominal do pente,
+        //    ConfiguredClockSpeed = rodando de fato (em alguns PCs vem nulo
+        //    ou igual ao nominal, e o alerta de XMP nunca aparecia).
+        // 2) SMBIOS bruto (MSSMBios_RawSMBiosData, estrutura tipo 17):
+        //    Speed (0x15) = maxima do pente, Configured Memory Speed (0x20)
+        //    = operando agora. E a mesma fonte que o Gerenciador de Tarefas usa.
+        // Nominal = maior valor visto; atual = menor valor positivo visto
+        // (todos os pentes rodam na velocidade do mais lento).
+        static (int nominal, int atual, int pentes) LerVelocidadesRam()
+        {
+            int nominal = 0, atual = 0, pentes = 0;
+            void Considerar(int nom, int conf)
+            {
+                if (nom > 0) nominal = Math.Max(nominal, nom);
+                if (conf > 0) atual = atual == 0 ? conf : Math.Min(atual, conf);
+            }
+            try
+            {
+                using (var busca = new ManagementObjectSearcher(
+                    "SELECT Speed, ConfiguredClockSpeed FROM Win32_PhysicalMemory"))
+                    foreach (ManagementObject o in busca.Get())
+                    {
+                        pentes++;
+                        int nom = 0, conf = 0;
+                        try { if (o["Speed"] != null) nom = Convert.ToInt32(o["Speed"]); } catch { }
+                        try { if (o["ConfiguredClockSpeed"] != null) conf = Convert.ToInt32(o["ConfiguredClockSpeed"]); } catch { }
+                        Considerar(nom, conf);
+                    }
+            }
+            catch { }
+            try
+            {
+                var escopo = new ManagementScope(@"\\.\root\wmi");
+                using (var busca = new ManagementObjectSearcher(escopo,
+                    new ObjectQuery("SELECT SMBiosData FROM MSSMBios_RawSMBiosData")))
+                    foreach (ManagementObject o in busca.Get())
+                    {
+                        var dados = o["SMBiosData"] as byte[];
+                        if (dados == null) continue;
+                        int i = 0, pentesSmbios = 0;
+                        while (i + 4 <= dados.Length)
+                        {
+                            int tipo = dados[i];
+                            int tam = dados[i + 1];
+                            if (tam < 4) break;
+                            if (tipo == 127) break; // fim da tabela
+                            if (tipo == 17 && i + tam <= dados.Length && tam >= 0x22)
+                            {
+                                int tamanho = dados[i + 0x0C] | (dados[i + 0x0D] << 8);
+                                if (tamanho != 0) // slot ocupado
+                                {
+                                    pentesSmbios++;
+                                    int nom = dados[i + 0x15] | (dados[i + 0x16] << 8);
+                                    int conf = dados[i + 0x20] | (dados[i + 0x21] << 8);
+                                    // SMBIOS 3.3+: velocidade estendida (DDR5 rapido)
+                                    if (nom == 0xFFFF && tam >= 0x58)
+                                        nom = BitConverter.ToInt32(dados, i + 0x54);
+                                    if (conf == 0xFFFF && tam >= 0x5C)
+                                        conf = BitConverter.ToInt32(dados, i + 0x58);
+                                    Considerar(nom, conf);
+                                }
+                            }
+                            // pula a estrutura + strings (terminadas em 00 00)
+                            int j = i + tam;
+                            while (j + 1 < dados.Length && !(dados[j] == 0 && dados[j + 1] == 0)) j++;
+                            i = j + 2;
+                        }
+                        if (pentes == 0) pentes = pentesSmbios;
+                    }
+            }
+            catch { }
+            // v11.3: algumas BIOS reportam os campos invertidos (Speed = JEDEC
+            // rodando, Configured = nominal do pente) e o app mostrava
+            // "3200 MHz (pentes de 2667 MHz)" no PC do Gabriel, sem alerta.
+            // Com dois valores diferentes, o menor e o que esta rodando e o
+            // maior e a velocidade do pente (XMP/DOCP desligado).
+            if (nominal > 0 && atual > nominal) (nominal, atual) = (atual, nominal);
+            return (nominal, atual, pentes);
+        }
         static Hardware DetectarHardware()
         {
             var h = new Hardware();
@@ -412,24 +873,10 @@ namespace Impulso
             h.Disco = Wmi("Win32_DiskDrive", "Model", h.Disco);
             double ramKb; double.TryParse(Wmi("Win32_OperatingSystem", "TotalVisibleMemorySize", "0"), out ramKb);
             h.RamGB = Math.Round(ramKb / 1048576.0, 1);
-            try
-            {
-                using (var busca = new ManagementObjectSearcher(
-                    "SELECT Speed, ConfiguredClockSpeed FROM Win32_PhysicalMemory"))
-                {
-                    foreach (ManagementObject o in busca.Get())
-                    {
-                        h.Pentes++;
-                        // Speed = nominal do pente; ConfiguredClockSpeed = rodando de fato
-                        if (h.RamMHzNominal == 0 && o["Speed"] != null)
-                            h.RamMHzNominal = Convert.ToInt32(o["Speed"]);
-                        if (h.RamMHz == 0 && o["ConfiguredClockSpeed"] != null)
-                            h.RamMHz = Convert.ToInt32(o["ConfiguredClockSpeed"]);
-                    }
-                }
-                if (h.RamMHz == 0) h.RamMHz = h.RamMHzNominal;
-            }
-            catch { }
+            var velRam = LerVelocidadesRam();
+            h.Pentes = velRam.pentes;
+            h.RamMHzNominal = velRam.nominal;
+            h.RamMHz = velRam.atual > 0 ? velRam.atual : velRam.nominal;
             if (h.Pentes == 0) h.Pentes = 1;
             try
             {
@@ -466,12 +913,26 @@ namespace Impulso
             int pct = total > 0 ? (int)(usado / total * 100) : 0;
             return (usado, livre, total, pct);
         }
+        // Processos do sistema que nunca sao fechados nem esvaziados pelo app.
+        static readonly HashSet<string> ProcessosProtegidos = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "explorer", "dwm", "csrss", "winlogon", "lsass", "services", "svchost",
+            "System", "Registry", "smss", "fontdrvhost", "sihost", "taskhostw",
+            "RuntimeBroker", "SearchHost", "StartMenuExperienceHost",
+            "ShellExperienceHost", "audiodg", "MsMpEng", "SecurityHealthService"
+        };
         string LiberarMemoria()
         {
             var antes = RamUso();
             foreach (var p in Process.GetProcesses())
             {
-                try { if (p.WorkingSet64 > 50 * 1024 * 1024) EmptyWorkingSet(p.Handle); } catch { }
+                try
+                {
+                    if (ProcessosProtegidos.Contains(p.ProcessName)) continue;
+                    if (p.WorkingSet64 > 50 * 1024 * 1024) EmptyWorkingSet(p.Handle);
+                }
+                catch { }
+                finally { try { p.Dispose(); } catch { } }
             }
             GC.Collect();
             GC.WaitForPendingFinalizers();
@@ -483,63 +944,82 @@ namespace Impulso
         // ---------- Layout ----------
         void MontarLayout()
         {
-            var side = new Panel { Location = new Point(0, 0), Size = new Size(220, 800), BackColor = Cores.Lateral,
+            var side = new PainelSolido { Location = new Point(0, 0), Size = new Size(220, 800), BackColor = Cores.Lateral,
                 Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left };
             sidePanel = side;
             Controls.Add(side);
-            var logo = new Label {
+            var logo = new Etiqueta {
                 Text = "IMPULSO", ForeColor = Cores.Accent, AutoSize = true,
-                Font = new Font("Segoe UI", 16, FontStyle.Bold), Location = new Point(20, 12)
+                Font = new Font("Segoe UI", 16, FontStyle.Bold), Location = new Point(20, 12), BackColor = Cores.Lateral
             };
             side.Controls.Add(logo);
             var logoIcone = new Icone("raio", Cores.Amarelo, 38) { Location = new Point(164, 12) };
             side.Controls.Add(logoIcone);
-            var sub = new Label {
+            var sub = new Etiqueta {
                 Text = "otimizador de Windows gratuito", ForeColor = Cores.Muted, AutoSize = true,
-                Font = new Font("Segoe UI", 7.5f), Location = new Point(20, 66)
+                Font = new Font("Segoe UI", 7.5f), Location = new Point(20, 66), BackColor = Cores.Lateral
             };
             side.Controls.Add(sub);
-            string[] menu = { "Painel", "Manutenção", "Memória", "Meu PC", "Limpeza", "Inicialização",
-                              "Debloat", "Windows", "Mouse", "Teclado", "Jogos", "Instalar Apps",
-                              "Testes", "Check-up", "Cores da tela", "Histórico", "Ferramentas" };
-            string[] menuIcones = { "casa", "ferramenta", "ram", "chip", "vassoura", "ligar",
-                                    "escudo", "engrenagem", "mouse", "teclado", "gamepad", "download",
-                                    "velocimetro", "coracao", "olho", "relogio", "chave" };
-            menuContainer = new Panel { Location = new Point(0, 90), Size = new Size(220, 560),
+            // v11: menu agrupado com subtitulos (nenhuma tela perdida).
+            var gruposMenu = new (string grupo, string[] itens, string[] icones)[]
+            {
+                ("PRINCIPAL", new[] { "Painel", "Meu PC" }, new[] { "casa", "chip" }),
+                ("OTIMIZAR", new[] { "Manutenção", "Limpeza", "Memória", "Jogos", "Inicialização", "Remover apps" },
+                             new[] { "ferramenta", "vassoura", "ram", "gamepad", "ligar", "lixo" }),
+                ("AJUSTES", new[] { "Windows", "Debloat", "Mouse", "Teclado", "Cores da tela" },
+                            new[] { "engrenagem", "escudo", "mouse", "teclado", "olho" }),
+                ("FERRAMENTAS", new[] { "Instalar Apps", "Testes", "Benchmark", "Check-up", "Histórico", "Ferramentas", "Sobre" },
+                                new[] { "download", "velocimetro", "grafico", "coracao", "relogio", "chave", "raio" }),
+            };
+            menuContainer = new PainelSolido { Location = new Point(0, 90), Size = new Size(220, 560),
                 BackColor = Cores.Lateral, AutoScroll = true,
                 Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left };
             side.Controls.Add(menuContainer);
-            int y = 4;
-            for (int i = 0; i < menu.Length; i++)
+            int y = 2;
+            foreach (var (grupo, itens, icones) in gruposMenu)
             {
-                var b = new BotaoRedondo {
-                    Text = "       " + menu[i], TextAlign = ContentAlignment.MiddleLeft, Raio = 10,
-                    Location = new Point(10, y), Size = new Size(188, 34),
-                    BackColor = Cores.Lateral, ForeColor = Cores.Texto,
-                    Font = new Font("Segoe UI", 10, FontStyle.Bold)
-                };
-                b.FlatAppearance.MouseOverBackColor = Cores.Card2;
-                var ic = new Icone(menuIcones[i], Cores.CorIcone(menuIcones[i]), 24) { Location = new Point(11, 5) };
-                ic.Click += (s2, e2) => b.PerformClick();
-                b.Controls.Add(ic);
-                string nome = menu[i];
-                b.Click += (s2, e2) => Mostrar(nome);
-                botoesMenu[nome] = b;
-                menuContainer.Controls.Add(b);
-                y += 39;
+                menuContainer.Controls.Add(new Etiqueta {
+                    Text = grupo, ForeColor = Color.FromArgb(110, 130, 160),
+                    Font = new Font("Segoe UI", 7.5f, FontStyle.Bold),
+                    Location = new Point(20, y + 6), AutoSize = true, BackColor = Color.Transparent
+                });
+                y += 30; // v11.1: respiro do titulo do grupo
+                for (int i = 0; i < itens.Length; i++)
+                {
+                    var b = new ItemMenu {
+                        Rotulo = itens[i], IconeTipo = icones[i],
+                        Location = new Point(10, y), Size = new Size(188, 38)
+                    };
+                    string nome = itens[i];
+                    b.Click += (s2, e2) => Mostrar(nome);
+                    botoesMenu[nome] = b;
+                    menuContainer.Controls.Add(b);
+                    y += 45; // v11.1: item 38 + gap 7
+                }
+                y += 16; // v11.1: respiro entre grupos (sidebar rola se precisar)
             }
             // faixa neon na borda da lateral
-            var faixa = new Panel { Location = new Point(218, 0), Size = new Size(2, 800), BackColor = Cores.Accent,
+            var faixa = new PainelSolido { Location = new Point(218, 0), Size = new Size(2, 800), BackColor = Cores.Accent,
                 Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left };
             faixaPanel = faixa;
             Controls.Add(faixa);
-            var rodape = new Label {
-                Text = "v10.0 - sem mensalidade,\nsem conta, seu para sempre", ForeColor = Cores.Muted,
-                Font = new Font("Segoe UI", 8.5f), AutoSize = true, Location = new Point(20, 692),
-                Anchor = AnchorStyles.Bottom | AnchorStyles.Left
+            var rodape = new Etiqueta {
+                Text = ImpulsoInfo.VersaoCompleta + " - sem mensalidade,\nsem conta, seu para sempre", ForeColor = Cores.Muted,
+                Font = new Font("Segoe UI", 8.5f), AutoSize = false, Size = new Size(188, 44),
+                Location = new Point(20, 692),
+                Anchor = AnchorStyles.Bottom | AnchorStyles.Left, BackColor = Cores.Lateral
             };
             rodapeLabel = rodape;
             side.Controls.Add(rodape);
+            // Indicador de que o menu continua (Ferramentas/Sobre abaixo).
+            indicadorRolagemMenu = new Etiqueta {
+                Text = "\u25bc  role o menu para ver mais", ForeColor = Cores.Accent,
+                Font = new Font("Segoe UI", 8.5f, FontStyle.Bold), AutoSize = false,
+                Size = new Size(188, 20), Location = new Point(20, 668), Visible = false,
+                Anchor = AnchorStyles.Bottom | AnchorStyles.Left, BackColor = Cores.Lateral
+            };
+            side.Controls.Add(indicadorRolagemMenu);
+            menuContainer.Scroll += (s2, e2) => AtualizarIndicadorMenu();
             conteudo.Location = new Point(220, 0);
             conteudo.Size = new Size(1000, 560);
             conteudo.BackColor = Cores.BG;
@@ -551,12 +1031,14 @@ namespace Impulso
             barraLog.BackColor = Cores.BG;
             barraLog.Anchor = AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
             Controls.Add(barraLog);
-            barraLog.Controls.Add(new Label {
-                Text = "REGISTRO", ForeColor = Cores.Muted, Font = new Font("Segoe UI", 8.5f, FontStyle.Bold),
-                Location = new Point(4, 8), AutoSize = true
-            });
-            btnLog.Text = "Recolher log";
-            btnLog.Raio = 9;
+            rotuloLog = new Etiqueta {
+                Text = "Registro de atividades", ForeColor = Cores.Muted, Font = new Font("Segoe UI", 9f, FontStyle.Bold),
+                Location = new Point(4, 7), AutoSize = true, Cursor = Cursors.Hand, BackColor = Cores.BG
+            };
+            rotuloLog.Click += (s, e) => AlternarLog();
+            barraLog.Controls.Add(rotuloLog);
+            btnLog.Text = "Abrir \u25b4";
+            btnLog.Raio = 15;
             btnLog.Location = new Point(822, 0);
             btnLog.Size = new Size(130, 30);
             btnLog.BackColor = Cores.Card;
@@ -569,31 +1051,46 @@ namespace Impulso
             logWrap.Location = new Point(244, 600);
             logWrap.Size = new Size(952, 142);
             logWrap.Anchor = AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
-            logWrap.Raio = 12;
+            logWrap.Raio = 20;
             logWrap.NeonTopo = false;
+            logWrap.Sombra = false; // v11.4: gaveta solida, sem degradê cinza
+            logWrap.CorFundoPai = Cores.BG;
+            logWrap.Visible = false; // v11: comeca recolhido
             Controls.Add(logWrap);
             log.Multiline = true; log.ReadOnly = true; log.ScrollBars = ScrollBars.Vertical;
             log.BorderStyle = BorderStyle.None;
             log.Location = new Point(14, 12); log.Size = new Size(916, 112);
             log.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
-            log.BackColor = Color.FromArgb(19, 22, 40); log.ForeColor = Cores.Accent;
+            log.BackColor = Color.FromArgb(15, 18, 34); log.ForeColor = Cores.Accent;
             log.Font = new Font("Consolas", 9);
             logWrap.Controls.Add(log);
+            GarantirControlesOperacao();
         }
         void AlternarLog()
         {
             logAberto = !logAberto;
             logWrap.Visible = logAberto;
-            btnLog.Text = logAberto ? "Recolher log" : "Mostrar log";
+            if (logAberto) errosLogNaoVistos = 0;
+            AtualizarRotuloLog();
             AjustarLayoutResponsivo();
+        }
+        void AtualizarRotuloLog()
+        {
+            btnLog.Text = logAberto ? "Recolher \u25be" : "Abrir \u25b4";
+            rotuloLog.Text = "Registro de atividades" +
+                (!logAberto && errosLogNaoVistos > 0
+                    ? "  \u2022  " + errosLogNaoVistos + (errosLogNaoVistos == 1 ? " erro novo" : " erros novos")
+                    : "");
+            rotuloLog.ForeColor = !logAberto && errosLogNaoVistos > 0 ? Cores.Vermelho : Cores.Muted;
         }
         Panel NovoPainel(string nome, string descricao)
         {
-            var p = new Panel { Location = new Point(0, 0), Size = new Size(1000, 560), BackColor = Cores.BG, Visible = false, AutoScroll = true,
+            var p = new PainelSolido { Location = new Point(0, 0), Size = new Size(1000, 560), BackColor = Cores.BG, Visible = false, AutoScroll = true,
                 Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right };
+            try { p.HorizontalScroll.Enabled = false; p.HorizontalScroll.Visible = false; } catch { }
             conteudo.Controls.Add(p);
             paineis[nome] = p;
-            var cab = new Panel { Location = new Point(0, 0), Size = new Size(1000, 84), BackColor = Cores.BG, Tag = "cabecalho",
+            var cab = new PainelSolido { Location = new Point(0, 0), Size = new Size(1000, 84), BackColor = Cores.BG, Tag = "cabecalho",
                 Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right };
             cab.Paint += (s2, e2) =>
             {
@@ -605,8 +1102,8 @@ namespace Impulso
                     e2.Graphics.DrawLine(pen, 0, 82, w, 82);
             };
             p.Controls.Add(cab);
-            cab.Controls.Add(new Label { Text = nome, Font = new Font("Segoe UI", 23, FontStyle.Bold), ForeColor = Cores.Texto, BackColor = Color.Transparent, Location = new Point(26, 8), AutoSize = true });
-            cab.Controls.Add(new Label { Text = descricao, ForeColor = Cores.Muted, Font = new Font("Segoe UI", 9.5f), BackColor = Color.Transparent, Location = new Point(26, 50), AutoSize = true });
+            cab.Controls.Add(new Etiqueta { Text = nome, Font = new Font("Segoe UI", 25, FontStyle.Bold), ForeColor = Cores.Texto, BackColor = Color.Transparent, Location = new Point(26, 4), AutoSize = true });
+            cab.Controls.Add(new Etiqueta { Text = descricao, ForeColor = Cores.Muted, Font = new Font("Segoe UI", 9.5f), BackColor = Color.Transparent, Location = new Point(26, 52), Size = new Size(920, 26), Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right });
             return p;
         }
         void Mostrar(string nome)
@@ -614,9 +1111,7 @@ namespace Impulso
             foreach (var kv in paineis) kv.Value.Visible = kv.Key == nome;
             foreach (var kv in botoesMenu)
             {
-                bool ativo = kv.Key == nome;
-                kv.Value.BackColor = ativo ? Cores.Card2 : Cores.Lateral;
-                kv.Value.ForeColor = ativo ? Cores.Accent : Cores.Texto;
+                kv.Value.Ativo = kv.Key == nome;
             }
             if (nome == "Memória") AtualizarProcessos();
             if (nome == "Histórico" && atualizarHistorico != null) atualizarHistorico();
@@ -626,37 +1121,76 @@ namespace Impulso
             if (InvokeRequired) { BeginInvoke(new Action(() => Log(t))); return; }
             log.AppendText("[" + DateTime.Now.ToString("HH:mm:ss") + "] " + t + "\r\n");
             log.ScrollToCaret();
-        }
-        async Task RodarPS(string nome, string comando)
-        {
-            Log("Iniciando: " + nome + " ...");
-            try
+            if (!logAberto && (t.Contains("ERRO") || t.Contains("ATEN\u00c7\u00c3O")))
             {
-                string saida = await Task.Run(() =>
-                {
-                    var psi = new ProcessStartInfo("powershell",
-                        "-NoProfile -ExecutionPolicy Bypass -Command \"" + comando.Replace("\"", "\\\"") + "\"")
-                    {
-                        CreateNoWindow = true, UseShellExecute = false,
-                        RedirectStandardOutput = true, RedirectStandardError = true
-                    };
-                    using (var proc = Process.Start(psi)!)
-                    {
-                        string o = proc.StandardOutput.ReadToEnd();
-                        string er = proc.StandardError.ReadToEnd();
-                        proc.WaitForExit();
-                        return (o + er).Trim();
-                    }
-                });
-                Log(nome + " concluído.");
-                if (saida != "") Log(saida);
+                errosLogNaoVistos++;
+                AtualizarRotuloLog();
             }
-            catch (Exception ex) { Log("ERRO em " + nome + ": " + ex.Message); }
+        }
+        // Roda PowerShell com leitura assincrona de stdout+stderr (sem deadlock),
+        // timeout e checagem de exit code. Devolve true so se terminou com codigo 0.
+        // timeoutMs = 0 escolhe pelo comando (DISM/SFC/CHKDSK/restauracao: 10 min;
+        // winget: 30 min; resto: 2 min).
+        async Task<bool> RodarPS(string nome, string comando, int timeoutMs = 0)
+        {
+            string c = comando.ToLowerInvariant();
+            bool critico = c.Contains("dism") || c.Contains("sfc ") || c.Contains("chkdsk") ||
+                           c.Contains("checkpoint-computer") || c.Contains("enable-windowsoptionalfeature") ||
+                           c.Contains("disable-windowsoptionalfeature") || c.Contains("windowscapability");
+            if (timeoutMs <= 0)
+            {
+                if (c.Contains("winget")) timeoutMs = 30 * 60 * 1000;
+                else if (critico) timeoutMs = 10 * 60 * 1000;
+                else timeoutMs = 2 * 60 * 1000;
+            }
+            // v11.3 passo a passo: etapa visivel, saida linha a linha no
+            // registro (gaveta abre sozinha) e Cancelar onde e seguro.
+            bool cancelavel = !critico;
+            IniciarOperacao(nome, cancelavel, abrirJa: timeoutMs >= 10 * 60 * 1000);
+            Etapa("▶ " + nome + " — executando, acompanhe cada passo abaixo" +
+                  (cancelavel ? " (dá para cancelar no botão Cancelar)." :
+                                " (operação crítica: não feche o app no meio)."));
+            // Erro do PowerShell vira exit 1; erro de programa externo (DISM, SFC,
+            // winget...) tambem, via $LASTEXITCODE.
+            string script = "$ErrorActionPreference='Stop'; try { " + comando +
+                " } catch { Write-Error $_; exit 1 }; " +
+                "if ($null -ne $LASTEXITCODE -and $LASTEXITCODE -ne 0) { exit $LASTEXITCODE }";
+            var r = await Novo_RodarProcesso("powershell",
+                "-NoProfile -ExecutionPolicy Bypass -Command \"" + script.Replace("\"", "\\\"") + "\"",
+                timeoutMs, LinhaSaida, cancelavel);
+            if (Novo_FoiCancelado(r.saida))
+            {
+                Etapa("■ " + nome + " cancelado por você. Nada foi dado como concluído.");
+                EncerrarOperacao(nome + " cancelado.");
+                AtualizarTelemetria();
+                return false;
+            }
+            if (r.timeout)
+            {
+                Etapa("ERRO em " + nome + ": passou do tempo limite de " + (timeoutMs / 60000) +
+                    " min e foi interrompido. Nada foi dado como concluido.");
+                LogArquivo.Registrar("RodarPS timeout", null, nome + " (" + timeoutMs + " ms)");
+                EncerrarOperacao(nome + " interrompido (tempo limite).");
+                AtualizarTelemetria();
+                return false;
+            }
+            if (r.codigo == 0)
+            {
+                Etapa("✔ " + nome + " concluído com sucesso.");
+                EncerrarOperacao(nome + " concluído com sucesso.");
+                AtualizarTelemetria();
+                return true;
+            }
+            Etapa("ERRO em " + nome + ": terminou com código " + r.codigo +
+                " (não foi concluído; veja a saída acima).");
+            LogArquivo.Registrar("RodarPS falhou", null, nome + " codigo " + r.codigo);
+            EncerrarOperacao(nome + " falhou (código " + r.codigo + ").");
             AtualizarTelemetria();
+            return false;
         }
         Panel CardBase(Panel pai, int x, int y, int w, int h)
         {
-            var c = new PainelRedondo { Location = new Point(x, y), Size = new Size(w, h) };
+            var c = new PainelRedondo { Location = new Point(x, y), Size = new Size(w, h), Raio = 22 };
             pai.Controls.Add(c);
             return c;
         }
@@ -691,29 +1225,45 @@ namespace Impulso
             string icone = info != null ? info[0] : "engrenagem";
             string aviso = info != null ? info[1] : "";
             string motivo = info != null ? info[2] : "";
-            int altura = 128 + (aviso != "" ? 30 : 0) + (motivo != "" ? 26 : 0);
+            int altura = 140 + (aviso != "" ? 30 : 0) + (motivo != "" ? 26 : 0);
             var c = CardBase(pai, x, y, 304, altura);
-            c.Controls.Add(new Icone(icone, Cores.CorIcone(icone), 30) { Location = new Point(10, 8) });
-            c.Controls.Add(new Label { Text = titulo, Font = new Font("Segoe UI", 11, FontStyle.Bold), Location = new Point(46, 11), Size = new Size(248, 24) });
-            c.Controls.Add(new Label { Text = desc, ForeColor = Cores.Muted, Font = new Font("Segoe UI", 8), Location = new Point(14, 42), Size = new Size(276, 40) });
-            int yy = 84;
+            c.Controls.Add(new Icone(icone, Cores.CorIcone(icone), 32) { Location = new Point(16, 14) });
+            c.Controls.Add(new Etiqueta { Text = titulo, Font = new Font("Segoe UI", 11, FontStyle.Bold), Location = new Point(58, 17), Size = new Size(236, 24) });
+            c.Controls.Add(new Etiqueta { Text = desc, ForeColor = Cores.Muted, Font = new Font("Segoe UI", 8), Location = new Point(18, 50), Size = new Size(268, 40) });
+            int yy = 94;
             if (motivo != "")
             {
-                c.Controls.Add(new Label { Text = selo + " - " + motivo, ForeColor = Cores.CorSelo(selo), Font = new Font("Segoe UI", 7.5f, FontStyle.Bold), Location = new Point(14, yy), Size = new Size(276, 24) });
+                c.Controls.Add(new Etiqueta { Text = selo + " - " + motivo, ForeColor = Cores.CorSelo(selo), Font = new Font("Segoe UI", 7.5f, FontStyle.Bold), Location = new Point(18, yy), Size = new Size(268, 24) });
                 yy += 26;
             }
             if (aviso != "")
             {
-                c.Controls.Add(new Icone("alerta", Cores.Amarelo, 16) { Location = new Point(12, yy) });
-                c.Controls.Add(new Label { Text = aviso, ForeColor = Cores.Amarelo, Font = new Font("Segoe UI", 7.5f), Location = new Point(32, yy - 1), Size = new Size(260, 30) });
+                c.Controls.Add(new Icone("alerta", Cores.Amarelo, 16) { Location = new Point(16, yy) });
+                c.Controls.Add(new Etiqueta { Text = aviso, ForeColor = Cores.Amarelo, Font = new Font("Segoe UI", 7.5f), Location = new Point(38, yy - 1), Size = new Size(252, 30) });
                 yy += 30;
             }
             var b = new BotaoRedondo {
-                Text = "Executar", Location = new Point(208, altura - 46), Size = new Size(84, 34), Raio = 9,
+                Text = "Executar", Location = new Point(196, altura - 50), Size = new Size(92, 36), Raio = 14,
                 BackColor = Cores.Roxo, ForeColor = Cores.Texto, Font = new Font("Segoe UI", 9.5f, FontStyle.Bold)
             };
             b.FlatAppearance.MouseOverBackColor = Cores.Accent;
-            b.Click += async (s, e) => await acao();
+            b.Click += async (s, e) =>
+            {
+                if (!b.Enabled) return;
+                b.Enabled = false;
+                string textoOriginal = b.Text;
+                b.Text = "Executando...";
+                try { await acao(); }
+                catch (Exception ex)
+                {
+                    Log("ERRO em " + titulo + ": " + ex.Message);
+                    LogArquivo.Registrar("CardAcao " + titulo, ex);
+                }
+                finally
+                {
+                    if (!b.IsDisposed) { b.Text = textoOriginal; b.Enabled = true; }
+                }
+            };
             c.Controls.Add(b);
         }
         static (int x, int y) Pos(int i) { return (26 + (i % 3) * 320, 92 + (i / 3) * 122); }
@@ -726,14 +1276,14 @@ namespace Impulso
                 for (int j = i; j < Math.Min(i + 3, itens.Count); j++)
                 {
                     InfoAcao.TryGetValue(itens[j].Item1, out var info);
-                    int h = 128 + (info != null && info[1] != "" ? 30 : 0) + (info != null && info[2] != "" ? 26 : 0);
+                    int h = 140 + (info != null && info[1] != "" ? 30 : 0) + (info != null && info[2] != "" ? 26 : 0);
                     alturaLinha = Math.Max(alturaLinha, h);
                 }
                 for (int j = i; j < Math.Min(i + 3, itens.Count); j++)
-                    CardAcao(p, itens[j].Item1, itens[j].Item2, itens[j].Item3, 26 + (j - i) * 320, y, itens[j].Item4);
-                y += alturaLinha + 14;
+                    CardAcao(p, itens[j].Item1, itens[j].Item2, itens[j].Item3, 26 + (j - i) * 324, y, itens[j].Item4);
+                y += alturaLinha + 20;
             }
-            p.Controls.Add(new Label { Text = "", Location = new Point(26, y + 10), Size = new Size(10, 10) });
+            p.Controls.Add(new Etiqueta { Text = "", Location = new Point(26, y + 10), Size = new Size(10, 10) });
         }
         void DesenharRAM(Panel pai, int x, int y, int pentes, int w = 280, int h = 88)
         {
@@ -744,9 +1294,9 @@ namespace Impulso
         void CardPeca(Panel pai, string titulo, string detalhe, string tipo, int x, int y)
         {
             var c = CardBase(pai, x, y, 304, 108);
-            c.Controls.Add(new PainelPeca(tipo, hw.Pentes) { Location = new Point(6, 20), Size = new Size(92, 68) });
-            c.Controls.Add(new Label { Text = titulo, ForeColor = Cores.Accent, Font = new Font("Segoe UI", 8.5f, FontStyle.Bold), Location = new Point(106, 12), AutoSize = true });
-            c.Controls.Add(new Label { Text = detalhe, Font = new Font("Segoe UI", 9.5f), Location = new Point(106, 34), Size = new Size(190, 66) });
+            c.Controls.Add(new PainelPeca(tipo, hw.Pentes) { Location = new Point(14, 24), Size = new Size(92, 68) });
+            c.Controls.Add(new Etiqueta { Text = titulo, ForeColor = Cores.Accent, Font = new Font("Segoe UI", 8.5f, FontStyle.Bold), Location = new Point(118, 16), AutoSize = true });
+            c.Controls.Add(new Etiqueta { Text = detalhe, Font = new Font("Segoe UI", 9.5f), Location = new Point(118, 40), Size = new Size(178, 66) });
         }
 
         // ---------- Painel (bento grid) ----------
@@ -755,8 +1305,8 @@ namespace Impulso
             var p = NovoPainel("Painel", "Saúde do PC, memória e peças detectadas automaticamente. Só duas ações aqui: Boost e Liberar memória.");
 
             // Card grande: saude do PC + historico de RAM
-            var cardSaude = CardBase(p, 26, 96, 468, 216);
-            cardSaude.Controls.Add(new Label { Text = "SAÚDE DO PC", ForeColor = Cores.Accent, Font = new Font("Segoe UI", 9, FontStyle.Bold), Location = new Point(18, 12), AutoSize = true });
+            var cardSaude = CardBase(p, 26, 100, 468, 216);
+            cardSaude.Controls.Add(new Etiqueta { Text = "SAÚDE DO PC", ForeColor = Cores.Accent, Font = new Font("Segoe UI", 9, FontStyle.Bold), Location = new Point(18, 12), AutoSize = true });
             medidor.Location = new Point(8, 36);
             medidor.Size = new Size(164, 164);
             medidor.BackColor = Color.Transparent;
@@ -787,18 +1337,18 @@ namespace Impulso
                 }
             };
             cardSaude.Controls.Add(medidor);
-            cardSaude.Controls.Add(new Label { Text = "RAM nos últimos minutos", ForeColor = Cores.Muted, Font = new Font("Segoe UI", 9, FontStyle.Bold), Location = new Point(188, 44), AutoSize = true });
+            cardSaude.Controls.Add(new Etiqueta { Text = "RAM nos últimos minutos", ForeColor = Cores.Muted, Font = new Font("Segoe UI", 9, FontStyle.Bold), Location = new Point(188, 44), AutoSize = true });
             graficoRam = new GraficoLinha { Location = new Point(188, 68), Size = new Size(262, 92) };
             cardSaude.Controls.Add(graficoRam);
-            cardSaude.Controls.Add(new Label { Text = "CPU agora", ForeColor = Cores.Muted, Font = new Font("Segoe UI", 9, FontStyle.Bold), Location = new Point(188, 168), AutoSize = true });
-            cpuPctLabel = new Label { Text = "0%", ForeColor = Cores.Roxo, Font = new Font("Segoe UI", 16, FontStyle.Bold), Location = new Point(262, 160), Size = new Size(80, 30) };
+            cardSaude.Controls.Add(new Etiqueta { Text = "CPU agora", ForeColor = Cores.Muted, Font = new Font("Segoe UI", 9, FontStyle.Bold), Location = new Point(188, 168), AutoSize = true });
+            cpuPctLabel = new Etiqueta { Text = "0%", ForeColor = Cores.Roxo, Font = new Font("Segoe UI", 16, FontStyle.Bold), Location = new Point(262, 160), Size = new Size(80, 30) };
             cardSaude.Controls.Add(cpuPctLabel);
             graficoCpu = new GraficoBarras { Location = new Point(346, 162), Size = new Size(104, 36) };
             cardSaude.Controls.Add(graficoCpu);
 
             // Card de RAM: numero gigante + desenho + barra
-            var cardRam = CardBase(p, 510, 96, 460, 216);
-            cardRam.Controls.Add(new Label { Text = "MEMÓRIA RAM", ForeColor = Cores.Accent, Font = new Font("Segoe UI", 9, FontStyle.Bold), Location = new Point(18, 12), AutoSize = true });
+            var cardRam = CardBase(p, 514, 100, 460, 216);
+            cardRam.Controls.Add(new Etiqueta { Text = "MEMÓRIA RAM", ForeColor = Cores.Accent, Font = new Font("Segoe UI", 9, FontStyle.Bold), Location = new Point(18, 12), AutoSize = true });
             ramPctGrande.Location = new Point(16, 34);
             ramPctGrande.Size = new Size(190, 72);
             ramPctGrande.Font = new Font("Segoe UI", 44, FontStyle.Bold);
@@ -831,32 +1381,32 @@ namespace Impulso
             cardRam.Controls.Add(barraRam);
 
             // Linha bento: disco (anel) + GPU + CPU
-            var cardDisco = CardBase(p, 26, 328, 304, 158);
-            cardDisco.Controls.Add(new Label { Text = "ARMAZENAMENTO", ForeColor = Cores.Accent, Font = new Font("Segoe UI", 8.5f, FontStyle.Bold), Location = new Point(16, 10), AutoSize = true });
+            var cardDisco = CardBase(p, 26, 336, 304, 158);
+            cardDisco.Controls.Add(new Etiqueta { Text = "ARMAZENAMENTO", ForeColor = Cores.Accent, Font = new Font("Segoe UI", 8.5f, FontStyle.Bold), Location = new Point(16, 10), AutoSize = true });
             anelDisco = new Anel {
                 Location = new Point(8, 30), Size = new Size(120, 120), Rotulo = "livre",
                 Pct = hw.TotalGB > 0 ? (float)(hw.LivreGB / hw.TotalGB * 100) : 0
             };
             cardDisco.Controls.Add(anelDisco);
-            cardDisco.Controls.Add(new Label {
+            cardDisco.Controls.Add(new Etiqueta {
                 Text = hw.Disco + "\n" + hw.LivreGB + " GB livres\nde " + hw.TotalGB + " GB",
                 Font = new Font("Segoe UI", 10), Location = new Point(134, 48), Size = new Size(162, 80)
             });
-            CardPeca(p, "PLACA DE VÍDEO", hw.GPU + "\n" + hw.VramGB + " GB de VRAM", "gpu", 346, 328);
+            CardPeca(p, "PLACA DE VÍDEO", hw.GPU + "\n" + hw.VramGB + " GB de VRAM","gpu", 350, 336);
             // estica os cards de peca desta linha para a altura bento
             p.Controls[p.Controls.Count - 1].Height = 158;
-            CardPeca(p, "PROCESSADOR", hw.CPU + "\n" + hw.Nucleos + " núcleos / " + hw.Threads + " threads", "chip", 666, 328);
+            CardPeca(p, "PROCESSADOR", hw.CPU + "\n" + hw.Nucleos + " núcleos / " + hw.Threads + " threads","chip", 674, 336);
             p.Controls[p.Controls.Count - 1].Height = 158;
 
             // Linha bento: placa-mae + monitor + acoes
-            CardPeca(p, "PLACA-MÃE", hw.Mobo, "placamae", 26, 502);
+            CardPeca(p, "PLACA-MÃE", hw.Mobo,"placamae", 26, 514);
             p.Controls[p.Controls.Count - 1].Height = 132;
-            CardPeca(p, "MONITOR", hw.Monitor + "\n" + hw.Resolucao + " @ " + hw.Hz + " Hz", "monitor", 346, 502);
+            CardPeca(p, "MONITOR", hw.Monitor + "\n" + hw.Resolucao + " @ " + hw.Hz + " Hz","monitor", 350, 514);
             p.Controls[p.Controls.Count - 1].Height = 132;
 
-            var cardAcoes = CardBase(p, 666, 502, 304, 132);
+            var cardAcoes = CardBase(p, 674, 514, 304, 132);
             var btnMem = new BotaoRedondo {
-                Text = "Liberar memória", Location = new Point(16, 16), Size = new Size(272, 44), Raio = 12,
+                Text = "Liberar memória", Location = new Point(18, 16), Size = new Size(268, 44), Raio = 18,
                 BackColor = Cores.Card2, ForeColor = Cores.Texto, Font = new Font("Segoe UI", 12, FontStyle.Bold)
             };
             btnMem.FlatAppearance.BorderSize = 1;
@@ -864,18 +1414,31 @@ namespace Impulso
             btnMem.FlatAppearance.MouseOverBackColor = Cores.Card;
             btnMem.Click += async (s, e) =>
             {
-                string r = await Task.Run(() => LiberarMemoria());
-                Log(r); AtualizarTelemetria();
+                if (!btnMem.Enabled) return;
+                btnMem.Enabled = false;
+                try
+                {
+                    string r = await Task.Run(() => LiberarMemoria());
+                    Log(r); AtualizarTelemetria();
+                }
+                finally { if (!btnMem.IsDisposed) btnMem.Enabled = true; }
             };
             cardAcoes.Controls.Add(btnMem);
             var boost = new BotaoRedondo {
-                Text = "BOOST TOTAL", Location = new Point(16, 70), Size = new Size(272, 46), Raio = 12,
+                Text = "BOOST TOTAL", Location = new Point(18, 70), Size = new Size(268, 46), Raio = 18,
                 BackColor = Cores.Roxo, ForeColor = Cores.Texto, Font = new Font("Segoe UI", 15, FontStyle.Bold)
             };
             boost.FlatAppearance.MouseOverBackColor = Cores.Accent;
-            boost.Click += async (s, e) => await BoostGuiado();
+            boost.Click += async (s, e) =>
+            {
+                if (!boost.Enabled) return;
+                boost.Enabled = false;
+                try { await BoostGuiado(); }
+                finally { if (!boost.IsDisposed) boost.Enabled = true; }
+            };
             cardAcoes.Controls.Add(boost);
-            p.Controls.Add(new Label { Text = "", Location = new Point(26, 648), Size = new Size(10, 10) });
+            MontarAlertasPainel(p);
+            MontarAvisoAtualizacaoPainel(p); // v11.4: escondido ate sair versao nova
         }
         void AtualizarTelemetria()
         {
@@ -890,6 +1453,9 @@ namespace Impulso
                               " GB   |   Total: " + r.total + " GB\nPentes: " + hw.Pentes + " a " + hw.TextoMHz();
             double discoPct = hw.TotalGB > 0 ? hw.LivreGB / hw.TotalGB * 100 : 0;
             score = (int)(Math.Min(50, discoPct) + Math.Min(50, (100 - r.pct) / 2.0));
+            if (saudeResumoLabel != null)
+                saudeResumoLabel.Text = "Nota " + score + "/100 (disco livre + RAM livre). " +
+                    (score >= 75 ? "Seu PC está saudável." : score >= 50 ? "Dá para melhorar — veja os alertas e o Check-up." : "Atenção: rode o Boost e veja o Check-up.");
             ramPct = r.pct;
             AmostrarHistorico(r.pct);
             // anima medidor e barra ate o valor novo
@@ -908,6 +1474,7 @@ namespace Impulso
             }
             medidor.Invalidate();
             barraRam.Invalidate();
+            barraRamMemoria?.Invalidate();
         }
 
         // ---------- Manutencao ----------
@@ -917,13 +1484,28 @@ namespace Impulso
             Grade(p, new List<(string, string, string, Func<Task>)>
             {
                 ("FAZER REVISÃO SEMANAL","Ponto de restauração + temporários + TRIM + disco + DISM + SFC. Leva 10 a 30 min.","RECOMENDADO", async () => {
-                    await RodarPS("Ponto de restauração","Enable-ComputerRestore -Drive 'C:\\'; Checkpoint-Computer -Description 'Revisão semanal' -RestorePointType MODIFY_SETTINGS; 'OK'");
-                    await RodarPS("Temporários","Remove-Item $env:TEMP\\* -Recurse -Force -ErrorAction SilentlyContinue; 'OK'");
-                    await RodarPS("TRIM","Optimize-Volume -DriveLetter C -ReTrim; 'OK'");
-                    await RodarPS("Verificar disco","chkdsk C: /scan");
-                    await RodarPS("Reparar imagem (DISM)","DISM /Online /Cleanup-Image /RestoreHealth");
-                    await RodarPS("Arquivos protegidos (SFC)","sfc /scannow");
-                    Log("Revisão semanal concluída. Próxima em 7 dias.");
+                    AbrirLogProgresso();
+                    Etapa("=== REVISÃO SEMANAL: 6 etapas (restauração, temporários, TRIM, disco, DISM, SFC) ===");
+                    var falhas = new List<string>();
+                    if (!await RodarPS("Ponto de restauração","Enable-ComputerRestore -Drive 'C:\\'; Checkpoint-Computer -Description 'Revisão semanal' -RestorePointType MODIFY_SETTINGS; 'OK'")) falhas.Add("ponto de restauração");
+                    // Temporarios pela limpeza segura (>24h, sem seguir juncoes), nunca Remove-Item recursivo.
+                    long liberadoTemp = await Task.Run(() => Novo_LimparCat(new Novo_CatLimpeza {
+                        Pastas = new[] { Path.GetTempPath() }, SomenteAntigos24h = true }));
+                    Etapa("✔ Temporários antigos (>24h): " + Novo_FormatarBytes(liberadoTemp) + " liberados.");
+                    if (!await RodarPS("TRIM","Optimize-Volume -DriveLetter C -ReTrim; 'OK'")) falhas.Add("TRIM");
+                    if (!await RodarPS("Verificar disco","chkdsk C: /scan")) falhas.Add("disco (CHKDSK)");
+                    if (!await RodarPS("Reparar imagem (DISM)","DISM /Online /Cleanup-Image /RestoreHealth")) falhas.Add("DISM");
+                    if (!await RodarPS("Arquivos protegidos (SFC)","sfc /scannow")) falhas.Add("SFC");
+                    if (falhas.Count == 0)
+                        Etapa("✔ Revisão semanal concluída com sucesso. Próxima em 7 dias.");
+                    else
+                        Etapa("Revisão semanal terminou COM FALHAS em: " + string.Join(", ", falhas) +
+                            ". Veja o passo a passo acima; nada disso foi dado como concluído.");
+                    RegistrarHistorico("Manutenção",
+                        falhas.Count == 0 ? "Revisão semanal concluída" : "Revisão semanal com falhas",
+                        falhas.Count == 0 ? "Todas as etapas terminaram com sucesso."
+                                          : "Falhou: " + string.Join(", ", falhas) + ".",
+                        sucesso: falhas.Count == 0);
                 }),
                 ("Verificar disco (CHKDSK)","Verifica o sistema de arquivos do C: sem reiniciar.","OPCIONAL",
                     () => RodarPS("CHKDSK","chkdsk C: /scan")),
@@ -934,7 +1516,7 @@ namespace Impulso
                 ("Ponto de restauração","Cria um ponto para voltar atras se algo der errado.","RECOMENDADO",
                     () => RodarPS("Restauração","Enable-ComputerRestore -Drive 'C:\\'; Checkpoint-Computer -Description 'Impulso' -RestorePointType MODIFY_SETTINGS; 'Ponto criado.'")),
                 ("Redefinir Windows Update","Corrige atualização que falha ou trava.","AVANÇADO",
-                    () => RodarPS("Reset WU","Stop-Service wuauserv,bits,cryptsvc -Force -ErrorAction SilentlyContinue; Rename-Item C:\\Windows\\SoftwareDistribution SoftwareDistribution.old -ErrorAction SilentlyContinue; Start-Service wuauserv,bits,cryptsvc; 'OK'")),
+                    () => RodarPS("Reset WU","try { Stop-Service wuauserv,bits,cryptsvc -Force -ErrorAction SilentlyContinue; Rename-Item C:\\Windows\\SoftwareDistribution SoftwareDistribution.old -ErrorAction SilentlyContinue } finally { Start-Service wuauserv,bits,cryptsvc -ErrorAction SilentlyContinue }; 'OK'")),
                 ("Reparar Microsoft Store","Limpa o cache da Store quando ela não abre ou não baixa.","OPCIONAL",
                     () => RodarPS("Store","wsreset.exe; 'OK'")),
                 ("Limpar cache DNS","Resolve site que não abre ou aponta para o endereço errado.","RECOMENDADO",
@@ -948,7 +1530,7 @@ namespace Impulso
                 ("Reiniciar Bluetooth","Resolve aparelho Bluetooth que não conecta.","OPCIONAL",
                     () => RodarPS("Bluetooth","Restart-Service bthserv -Force -ErrorAction SilentlyContinue; 'OK'")),
                 ("Destravar impressora","Limpa a fila de impressão e reinicia o spooler.","OPCIONAL",
-                    () => RodarPS("Impressora","Stop-Service spooler -Force; Remove-Item C:\\Windows\\System32\\spool\\PRINTERS\\* -Force -ErrorAction SilentlyContinue; Start-Service spooler; 'OK'")),
+                    () => RodarPS("Impressora","try { Stop-Service spooler -Force; Remove-Item C:\\Windows\\System32\\spool\\PRINTERS\\* -Force -ErrorAction SilentlyContinue } finally { Start-Service spooler -ErrorAction SilentlyContinue }; 'OK'")),
                 ("Reiniciar Explorer","Reinicia barra de tarefas e pastas. Resolve menu Iniciar travado.","OPCIONAL",
                     () => RodarPS("Explorer","Stop-Process -Name explorer -Force; Start-Process explorer; 'OK'")),
                 ("Reconstruir cache de ícones","Corrige ícones em branco ou errados.","OPCIONAL",
@@ -963,73 +1545,115 @@ namespace Impulso
         }
 
         // ---------- Memoria ----------
+        Panel? barraRamMemoria;
+        // v11.3: Memoria redesenhada (cards arredondados, toggles com estado
+        // claro, lista de processos limpa com barra neon, sem caixa cinza).
         void MontarMemoria()
         {
             var p = NovoPainel("Memória", "Uso real da RAM ao vivo, o que está ocupando e um clique para liberar.");
-            DesenharRAM(p, 26, 92, hw.Pentes);
-            ramPctMemoria.Location = new Point(342, 96);
-            ramPctMemoria.Size = new Size(170, 56);
-            ramPctMemoria.Font = new Font("Segoe UI", 30, FontStyle.Bold);
-            p.Controls.Add(ramPctMemoria);
-            ramMemoria.Location = new Point(518, 104);
-            ramMemoria.Size = new Size(452, 64);
+
+            // Card principal: pentes desenhados + numero grande + detalhes + barra
+            var topo = CardBase(p, 26, 96, 944, 168);
+            DesenharRAM(topo, 18, 18, hw.Pentes, 300, 96);
+            ramPctMemoria.Location = new Point(342, 22);
+            ramPctMemoria.Size = new Size(180, 64);
+            ramPctMemoria.Font = new Font("Segoe UI", 36, FontStyle.Bold);
+            ramPctMemoria.BackColor = Color.Transparent;
+            topo.Controls.Add(ramPctMemoria);
+            ramMemoria.Location = new Point(530, 30);
+            ramMemoria.Size = new Size(396, 72);
             ramMemoria.Font = new Font("Segoe UI", 11.5f);
             ramMemoria.ForeColor = Cores.Muted;
-            p.Controls.Add(ramMemoria);
+            ramMemoria.BackColor = Color.Transparent;
+            topo.Controls.Add(ramMemoria);
+            barraRamMemoria = new Panel { Location = new Point(18, 128), Size = new Size(908, 16), BackColor = Color.Transparent };
+            barraRamMemoria.Paint += (s2, e2) =>
+            {
+                var g = e2.Graphics;
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                int largura = Math.Max(20, barraRamMemoria.Width);
+                Desenho.Preencher(g, new RectangleF(0, 0, largura, 16), 8, Cores.Card2);
+                float w = largura * Math.Min(100, ramPctExibido) / 100f;
+                if (w > 8)
+                {
+                    Color cor = ramPctExibido >= 85 ? Cores.Vermelho : ramPctExibido >= 65 ? Cores.Amarelo : Cores.Accent;
+                    using (var grad = new LinearGradientBrush(new RectangleF(0, 0, w, 16), cor, Cores.Roxo, LinearGradientMode.Horizontal))
+                        Desenho.Preencher(g, new RectangleF(0, 0, w, 16), 8, grad);
+                }
+                using (var pen = new Pen(Cores.Borda))
+                    Desenho.Contorno(g, new RectangleF(0.5f, 0.5f, largura - 1, 15), 8, pen);
+            };
+            topo.Controls.Add(barraRamMemoria);
+
+            // Acoes: liberar agora + dois automaticos com interruptor e estado
             var btnLib = new BotaoRedondo {
-                Text = "Liberar memória", Location = new Point(26, 196), Size = new Size(304, 48), Raio = 12,
-                BackColor = Cores.Roxo, ForeColor = Cores.Texto, Font = new Font("Segoe UI", 12, FontStyle.Bold)
+                Text = "Liberar memória agora", Location = new Point(26, 282), Size = new Size(304, 64), Raio = 18,
+                BackColor = Cores.Roxo, ForeColor = Cores.Texto, Font = new Font("Segoe UI", 12.5f, FontStyle.Bold)
             };
             btnLib.FlatAppearance.MouseOverBackColor = Cores.Accent;
             btnLib.Click += async (s, e) =>
             {
-                string r = await Task.Run(() => LiberarMemoria());
-                Log(r); AtualizarTelemetria(); AtualizarProcessos();
+                if (!btnLib.Enabled) return;
+                btnLib.Enabled = false;
+                btnLib.Text = "Liberando...";
+                IniciarOperacao("Liberar memória", cancelavel: false);
+                Etapa("▶ Liberando memória (esvaziando a memória de trabalho dos programas pesados)...");
+                try
+                {
+                    string r = await Task.Run(() => LiberarMemoria());
+                    Etapa("✔ " + r);
+                    EncerrarOperacao("Memória liberada.");
+                    AtualizarTelemetria(); AtualizarProcessos();
+                }
+                finally { if (!btnLib.IsDisposed) { btnLib.Text = "Liberar memória agora"; btnLib.Enabled = true; } }
             };
             p.Controls.Add(btnLib);
-            foreach (var (chk, texto, x) in new[] {
-                (chkAuto, "Liberar sozinho acima de 85%", 346),
-                (chkJogo, "Liberar antes de abrir um jogo", 666) })
+
+            void CardAutomatico(CaixaMarcacao chk, string titulo, string desc, int x)
             {
-                chk.Text = texto;
-                chk.Location = new Point(x, 196);
-                chk.Size = new Size(304, 48);
-                chk.Appearance = Appearance.Button;
-                chk.TextAlign = ContentAlignment.MiddleCenter;
-                chk.BackColor = Cores.Card;
-                chk.ForeColor = Cores.Texto;
-                chk.FlatStyle = FlatStyle.Flat;
-                chk.FlatAppearance.BorderColor = Cores.Borda;
-                chk.Font = new Font("Segoe UI", 10, FontStyle.Bold);
-                ArredondarControle(chk, 12);
-                chk.CheckedChanged += (s, e) =>
+                var card = CardBase(p, x, 282, 304, 64);
+                Novo_Label(card, titulo, 16, 9, 200, 24, Cores.Texto, 10.5f, true);
+                Novo_Label(card, desc, 16, 33, 200, 22, Cores.Muted, 8.5f);
+                var estado = Novo_Label(card, "DESLIGADO", 216, 8, 76, 18, Cores.Muted, 8f, true);
+                estado.TextAlign = ContentAlignment.MiddleRight;
+                var toggle = new Toggle { Location = new Point(236, 28) };
+                toggle.Definir(chk.Checked);
+                toggle.Mudou += ligado =>
                 {
-                    chk.BackColor = chk.Checked ? Cores.Roxo : Cores.Card;
-                    Log(texto + ": " + (chk.Checked ? "ligado" : "desligado"));
+                    chk.Checked = ligado; // estado real fica no CheckBox (Vigiar le ele)
+                    estado.Text = ligado ? "LIGADO" : "DESLIGADO";
+                    estado.ForeColor = ligado ? Cores.Verde : Cores.Muted;
+                    Log(titulo + ": " + (ligado ? "ligado" : "desligado"));
                 };
+                card.Controls.Add(toggle);
+                chk.Visible = false;
                 p.Controls.Add(chk);
             }
-            p.Controls.Add(new Label {
-                Text = "O que está usando a RAM (clique em Fechar para encerrar o programa):",
-                ForeColor = Cores.Muted, Font = new Font("Segoe UI", 10), Location = new Point(26, 260), AutoSize = true
-            });
-            listaProc.Location = new Point(26, 288);
-            listaProc.Size = new Size(944, 262);
+            CardAutomatico(chkAuto, "Liberar sozinho", "quando passar de 85% (a cada 5 min)", 346);
+            CardAutomatico(chkJogo, "Antes do jogo", "libera ao detectar jogo conhecido", 666);
+
+            // Lista de processos
+            Novo_Label(p, "O que está usando a RAM", 26, 364, 500, 26, Cores.Texto, 13f, true);
+            Novo_Label(p, "Maiores consumidores agora. Processos do sistema são protegidos; Fechar encerra o programa (trabalho não salvo pode ser perdido).",
+                26, 390, 760, 22, Cores.Muted, 9f);
+            var btnAtualizar = new BotaoRedondo {
+                Text = "Atualizar lista", Location = new Point(806, 362), Size = new Size(164, 40), Raio = 16,
+                BackColor = Cores.Card2, ForeColor = Cores.Accent, Font = new Font("Segoe UI", 10, FontStyle.Bold)
+            };
+            btnAtualizar.FlatAppearance.MouseOverBackColor = Cores.Card;
+            btnAtualizar.Click += (s, e) => { AtualizarProcessos(); AtualizarTelemetria(); };
+            p.Controls.Add(btnAtualizar);
+            listaProc.Location = new Point(26, 420);
+            listaProc.Size = new Size(944, 330);
             listaProc.AutoScroll = true;
             listaProc.BackColor = Cores.BG;
             p.Controls.Add(listaProc);
-        }
-        // Recorta um controle comum (CheckBox-botao) com cantos arredondados
-        static void ArredondarControle(Control c, int raio)
-        {
-            void Aplicar() => c.Region = new Region(Desenho.Arredondado(new Rectangle(0, 0, c.Width, c.Height), raio));
-            Aplicar();
-            c.Resize += (s, e) => Aplicar();
+            p.Controls.Add(new Etiqueta { Text = "", Location = new Point(26, 762), Size = new Size(10, 10), BackColor = Cores.BG });
         }
         void AtualizarProcessos()
         {
             if (InvokeRequired) { BeginInvoke(new Action(AtualizarProcessos)); return; }
-            listaProc.Controls.Clear();
+            Novo_LimparContainer(listaProc);
             var procs = Process.GetProcesses()
                 .GroupBy(pr => pr.ProcessName)
                 .Select(g => new {
@@ -1039,47 +1663,92 @@ namespace Impulso
                 })
                 .OrderByDescending(x => x.MB)
                 .Take(12).ToList();
+            double maior = procs.Count > 0 ? Math.Max(1, procs[0].MB) : 1;
             int y = 0;
             foreach (var proc in procs)
             {
-                listaProc.Controls.Add(new Label {
-                    Text = proc.Nome + "  -  " + proc.MB + " MB  (" + proc.Qtd + " processo(s))",
-                    Location = new Point(10, y + 6), Size = new Size(740, 24)
-                });
+                string nome = proc.Nome;
+                bool protegido = ProcessosProtegidos.Contains(nome);
+                var linha = new PainelRedondo {
+                    Location = new Point(0, y), Size = new Size(926, 54), Raio = 18,
+                    NeonTopo = false, Sombra = false
+                };
+                Novo_Label(linha, nome, 18, 7, 520, 24, Cores.Texto, 11f, true);
+                Novo_Label(linha, proc.Qtd + (proc.Qtd == 1 ? " processo" : " processos") +
+                    (protegido ? "  •  sistema (protegido)" : ""),
+                    18, 31, 520, 18, Cores.Muted, 8.5f);
+                var lblMb = Novo_Label(linha, proc.MB.ToString("0") + " MB", 560, 7, 150, 24,
+                    protegido ? Cores.Muted : Cores.Accent, 12f, true);
+                lblMb.TextAlign = ContentAlignment.MiddleRight;
+                // barra neon proporcional ao maior consumidor
+                float fracao = (float)Math.Min(1, proc.MB / maior);
+                var barra = new Panel { Location = new Point(560, 36), Size = new Size(150, 8), BackColor = Color.Transparent };
+                barra.Paint += (s2, e2) =>
+                {
+                    var g = e2.Graphics;
+                    g.SmoothingMode = SmoothingMode.AntiAlias;
+                    Desenho.Preencher(g, new RectangleF(0, 0, barra.Width, 8), 4, Cores.Card2);
+                    float w = barra.Width * fracao;
+                    if (w > 6)
+                        using (var grad = new LinearGradientBrush(new RectangleF(0, 0, w, 8),
+                            protegido ? Cores.Muted : Cores.Accent, Cores.Roxo, LinearGradientMode.Horizontal))
+                            Desenho.Preencher(g, new RectangleF(0, 0, w, 8), 4, grad);
+                };
+                linha.Controls.Add(barra);
                 var b = new BotaoRedondo {
-                    Text = "Fechar", Location = new Point(800, y), Size = new Size(110, 30), Raio = 8,
-                    BackColor = Color.FromArgb(140, 40, 50), ForeColor = Cores.Texto,
-                    Font = new Font("Segoe UI", 9.5f, FontStyle.Bold)
+                    Text = protegido ? "Protegido" : "Fechar",
+                    Location = new Point(730, 9), Size = new Size(118, 36), Raio = 16,
+                    BackColor = protegido ? Cores.Card2 : Color.FromArgb(140, 40, 50),
+                    ForeColor = protegido ? Cores.Muted : Cores.Texto,
+                    Font = new Font("Segoe UI", 9.5f, FontStyle.Bold),
+                    Enabled = !protegido
                 };
                 b.FlatAppearance.MouseOverBackColor = Cores.Vermelho;
-                string nome = proc.Nome;
-                b.Click += (s, e) =>
+                if (!protegido) b.Click += async (s, e) =>
                 {
                     var r = MessageBox.Show("Fechar " + nome + "? Trabalho não salvo pode ser perdido.",
                         "Confirmar", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
-                    if (r == DialogResult.Yes)
+                    if (r != DialogResult.Yes) return;
+                    b.Enabled = false;
+                    Etapa("Fechando " + nome + "...");
+                    int fechados = 0, falhas = 0;
+                    foreach (var pr in Process.GetProcessesByName(nome))
                     {
-                        foreach (var pr in Process.GetProcessesByName(nome))
-                        {
-                            try { pr.Kill(); } catch { }
-                        }
-                        Log(nome + " fechado.");
-                        System.Threading.Thread.Sleep(500);
-                        AtualizarProcessos();
-                        AtualizarTelemetria();
+                        try { pr.Kill(); fechados++; } catch { falhas++; }
+                        finally { try { pr.Dispose(); } catch { } }
                     }
+                    Etapa(falhas == 0
+                        ? "✔ " + nome + " fechado (" + fechados + " processo(s))."
+                        : nome + ": " + fechados + " fechado(s), " + falhas + " não foi possível fechar.");
+                    await Task.Delay(500);
+                    AtualizarProcessos();
+                    AtualizarTelemetria();
                 };
-                listaProc.Controls.Add(b);
-                y += 36;
+                linha.Controls.Add(b);
+                listaProc.Controls.Add(linha);
+                y += 62;
             }
+            if (procs.Count == 0)
+                Novo_Label(listaProc, "Nenhum processo listado agora.", 10, 10, 700, 26, Cores.Muted, 10.5f);
+            EscalarConteudo();
+            EscurecerRolagens(listaProc);
         }
+        bool vigiarRodando = false;
+        DateTime ultimaLiberacaoAutomatica = DateTime.MinValue;
         async void Vigiar()
         {
+            if (vigiarRodando) return; // sem reentrancia (timer de 5s)
+            vigiarRodando = true;
+            try
+            {
             AtualizarTelemetria();
             var r = RamUso();
-            if (chkAuto.Checked && r.pct >= 85)
+            // Cooldown de 5 min: liberar memoria toda hora causa engasgo.
+            if (chkAuto.Checked && r.pct >= 85 &&
+                DateTime.Now - ultimaLiberacaoAutomatica >= TimeSpan.FromMinutes(5))
             {
-                Log("RAM em " + r.pct + "% - liberando automaticamente...");
+                ultimaLiberacaoAutomatica = DateTime.Now;
+                Log("RAM em " + r.pct + "% - liberando automaticamente (próxima automática só daqui a 5 min)...");
                 Log(await Task.Run(() => LiberarMemoria()));
             }
             if (chkJogo.Checked)
@@ -1095,6 +1764,9 @@ namespace Impulso
                 }
                 if (aberto == null) ultimoJogo = "";
             }
+            }
+            catch (Exception ex) { LogArquivo.Registrar("Vigiar", ex); }
+            finally { vigiarRodando = false; }
         }
 
         // ---------- Meu PC ----------
@@ -1119,19 +1791,11 @@ namespace Impulso
                 () => RodarPS("Telemetria", "$cpu=(Get-Counter '\\Processor(_Total)\\% Processor Time').CounterSamples.CookedValue; 'CPU: ' + [math]::Round($cpu) + '%'; if(Get-Command nvidia-smi -ErrorAction SilentlyContinue){ nvidia-smi --query-gpu=utilization.gpu,temperature.gpu,clocks.sm --format=csv,noheader } else { 'GPU: sem nvidia-smi neste PC.' }"));
             CardAcao(p, "Check-up de segurança", "Secure Boot, TPM e driver de vídeo.", "RECOMENDADO", 346, 342,
                 () => RodarPS("Check-up", "'Secure Boot: ' + (Confirm-SecureBootUEFI -ErrorAction SilentlyContinue); Get-Tpm | Select-Object TpmPresent,TpmReady | Format-List | Out-String"));
-            CardAcao(p, "Exportar relatório", "Salva um resumo do hardware em Documentos para compartilhar.", "OPCIONAL", 666, 342, async () =>
-            {
-                try
-                {
-                    string caminho = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "meu-pc.txt");
-                    string txt = "CPU: " + hw.CPU + "\r\nGPU: " + hw.GPU + " (" + hw.VramGB + " GB)\r\nRAM: " + hw.RamGB +
-                        " GB em " + hw.Pentes + " pente(s) a " + hw.TextoMHz() + "\r\nPlaca-mãe: " + hw.Mobo +
-                        "\r\nDisco: " + hw.Disco + "\r\nMonitor: " + hw.Monitor + " " + hw.Resolucao + " @ " + hw.Hz + " Hz";
-                    await Task.Run(() => File.WriteAllText(caminho, txt));
-                    Log("Relatório salvo em Documentos\\meu-pc.txt");
-                }
-                catch (Exception ex) { Log("ERRO ao exportar: " + ex.Message); }
-            });
+            CardAcao(p, "Exportar relatório", "Salva os detalhes completos do hardware em Documentos para compartilhar.", "OPCIONAL", 666, 342,
+                () => ExportarRelatorioDetalhadoAsync());
+            // v12: card do relatório PDF do cliente entra em 524 (MontarEtapa2V12)
+            // v11.4: abas com CPU/RAM/discos/placa-mãe/BIOS/vídeo/Windows
+            MontarMeuPCDetalhado(p, 744);
         }
 
         // ---------- Ajustes (Debloat / Windows / Mouse / Teclado) ----------
@@ -1160,38 +1824,154 @@ namespace Impulso
             }
             catch { return false; }
         }
-        void AplicarAjuste(Ajuste a, bool ligar)
+        // Le o valor atual do registro: (existia, valor serializado, tipo).
+        // Serializacao: numero como texto, string como ela e, binario em base64,
+        // multi-string separado por quebra de linha.
+        static (bool existia, string? valor, string? tipo) LerValorAnterior(Ajuste a)
         {
+            if (a.Chave == null || a.ValorNome == null) return (false, null, null);
+            var raiz = Raiz(a.Chave, out string sub);
+            if (raiz == null) return (false, null, null);
+            using (var k = raiz.OpenSubKey(sub))
+            {
+                if (k == null) return (false, null, null);
+                object? v = k.GetValue(a.ValorNome, null, RegistryValueOptions.DoNotExpandEnvironmentNames);
+                if (v == null) return (false, null, null);
+                var kind = k.GetValueKind(a.ValorNome);
+                string serializado;
+                if (v is byte[] bytes) serializado = Convert.ToBase64String(bytes);
+                else if (v is string[] linhas) serializado = string.Join("\n", linhas);
+                else serializado = v.ToString() ?? "";
+                return (true, serializado, kind.ToString());
+            }
+        }
+        // Grava um valor serializado (ou apaga, se nao existia / valor nulo).
+        static void GravarValorRegistro(Ajuste a, bool existia, string? valorSerializado, string? tipo)
+        {
+            if (a.Chave == null || a.ValorNome == null) return;
+            var raiz = Raiz(a.Chave, out string sub);
+            if (raiz == null) throw new InvalidOperationException("Chave de registro desconhecida: " + a.Chave);
+            using (var k = raiz.CreateSubKey(sub))
+            {
+                if (!existia || valorSerializado == null)
+                {
+                    k.DeleteValue(a.ValorNome, false);
+                    return;
+                }
+                RegistryValueKind kind;
+                if (!Enum.TryParse(tipo ?? "", out kind))
+                    kind = a.Tipo == "String" ? RegistryValueKind.String : RegistryValueKind.DWord;
+                object valor;
+                switch (kind)
+                {
+                    case RegistryValueKind.QWord:
+                        valor = long.Parse(valorSerializado); break;
+                    case RegistryValueKind.String:
+                    case RegistryValueKind.ExpandString:
+                        valor = valorSerializado; break;
+                    case RegistryValueKind.MultiString:
+                        valor = valorSerializado.Split('\n'); break;
+                    case RegistryValueKind.Binary:
+                        valor = Convert.FromBase64String(valorSerializado); break;
+                    default:
+                        kind = RegistryValueKind.DWord;
+                        valor = unchecked((int)long.Parse(valorSerializado)); break;
+                }
+                k.SetValue(a.ValorNome, valor, kind);
+            }
+        }
+        // Valor salvo na ultima vez que o ajuste foi ligado com sucesso (p/ desfazer
+        // de verdade). Null = historico antigo/sem registro: usa o padrao do catalogo.
+        static (bool existia, string? valor, string? tipo)? ValorAnteriorSalvo(Ajuste a)
+        {
+            foreach (var e in Historico.Listar()) // mais recente primeiro
+            {
+                if (e.AjusteNome != a.Nome || e.Ligado != true || e.Sucesso == false) continue;
+                if (!e.ValorAnteriorExistia.HasValue) return null;
+                // Se o "anterior" era o proprio valor ligado, restaurar nao desfaz nada.
+                if (e.ValorAnteriorExistia.Value && a.Ligado != null &&
+                    e.ValorAnterior == a.Ligado.ToString()) return null;
+                return (e.ValorAnteriorExistia.Value, e.ValorAnterior, e.TipoValorAnterior);
+            }
+            return null;
+        }
+
+        // Aplica/desfaz um ajuste e so registra no historico DEPOIS do resultado
+        // (sucesso ou falha real). Devolve true se deu certo.
+        async Task<bool> AplicarAjuste(Ajuste a, bool ligar)
+        {
+            var anterior = (existia: false, valor: (string?)null, tipo: (string?)null);
+            bool temRegistro = a.Chave != null && a.ValorNome != null;
             try
             {
-                if (a.Chave != null && a.ValorNome != null)
+                if (temRegistro) anterior = LerValorAnterior(a);
+
+                if (temRegistro)
                 {
-                    var raiz = Raiz(a.Chave, out string sub);
-                    if (raiz != null)
+                    if (ligar)
                     {
-                        using (var k = raiz.CreateSubKey(sub))
-                        {
-                            object? valor = ligar ? a.Ligado : a.Desligado;
-                            if (valor == null)
-                                k.DeleteValue(a.ValorNome, false);
-                            else if (a.Tipo == "String")
-                                k.SetValue(a.ValorNome, valor.ToString()!, RegistryValueKind.String);
-                            else
-                                k.SetValue(a.ValorNome, Convert.ToInt32(valor), RegistryValueKind.DWord);
-                        }
+                        GravarValorRegistro(a, a.Ligado != null, a.Ligado?.ToString(),
+                            a.Tipo == "String" ? "String" : "DWord");
                     }
+                    else
+                    {
+                        var salvo = ValorAnteriorSalvo(a);
+                        if (salvo.HasValue)
+                            GravarValorRegistro(a, salvo.Value.existia, salvo.Value.valor, salvo.Value.tipo);
+                        else
+                            GravarValorRegistro(a, a.Desligado != null, a.Desligado?.ToString(),
+                                a.Tipo == "String" ? "String" : "DWord");
+                    }
+                    // Confere se gravou mesmo (sem afirmar sucesso no escuro).
+                    var conferido = LerValorAnterior(a);
+                    var salvoConf = ligar ? null : ValorAnteriorSalvo(a);
+                    bool esperadoExiste = ligar ? a.Ligado != null
+                        : (salvoConf?.existia ?? a.Desligado != null);
+                    string? esperadoValor = ligar ? a.Ligado?.ToString()
+                        : (salvoConf.HasValue ? salvoConf.Value.valor : a.Desligado?.ToString());
+                    if (conferido.existia != esperadoExiste ||
+                        (esperadoExiste && esperadoValor != null && conferido.valor != esperadoValor))
+                        throw new InvalidOperationException(
+                            "o Windows não confirmou a gravação no registro");
                 }
+
                 string? cmd = ligar ? a.ComandoLigar : a.ComandoDesligar;
-                if (cmd != null)
-                    _ = RodarPS(a.Nome, cmd);
-                else
-                    Log(a.Nome + ": " + (ligar ? "aplicado" : "desfeito") + ".");
+                if (cmd != null && !await RodarPS(a.Nome, cmd))
+                {
+                    // Comando falhou: tenta voltar o registro ao que era antes.
+                    if (temRegistro)
+                    {
+                        try { GravarValorRegistro(a, anterior.existia, anterior.valor, anterior.tipo); }
+                        catch { }
+                    }
+                    throw new InvalidOperationException("o comando do ajuste falhou (veja o log)");
+                }
+
+                if (cmd == null)
+                    Log(a.Nome + ": " + (ligar ? "aplicado" : "desfeito") + " com sucesso.");
                 RegistrarHistorico("Ajuste", a.Nome + (ligar ? " aplicado" : " desfeito"),
-                    a.Categoria + (a.Grupo != "" ? " / " + a.Grupo : "") + " - selo " + a.Selo, a.Nome, ligar);
+                    a.Categoria + (a.Grupo != "" ? " / " + a.Grupo : "") + " - selo " + a.Selo +
+                    (temRegistro
+                        ? (anterior.existia
+                            ? ". Valor anterior: " + anterior.valor + " (" + anterior.tipo + ")"
+                            : ". Valor anterior: não existia")
+                        : ""),
+                    a.Nome, ligar, sucesso: true,
+                    valorAnteriorExistia: temRegistro ? anterior.existia : (bool?)null,
+                    valorAnterior: anterior.valor, tipoValorAnterior: anterior.tipo);
+                return true;
             }
             catch (Exception ex)
             {
-                Log("ERRO em " + a.Nome + ": " + ex.Message);
+                Log("ERRO em " + a.Nome + ": " + ex.Message + " (nada foi dado como aplicado)");
+                LogArquivo.Registrar("AplicarAjuste " + a.Nome, ex);
+                RegistrarHistorico("Ajuste",
+                    a.Nome + (ligar ? " FALHOU ao aplicar" : " FALHOU ao desfazer"),
+                    a.Categoria + " - " + ex.Message,
+                    a.Nome, ligar, sucesso: false,
+                    valorAnteriorExistia: temRegistro ? anterior.existia : (bool?)null,
+                    valorAnterior: anterior.valor, tipoValorAnterior: anterior.tipo);
+                return false;
             }
         }
         void MontarAjustes(string categoria, string descricao)
@@ -1227,7 +2007,7 @@ namespace Impulso
 
             // --- barra de busca + filtro ---
             var caixaBusca = new PainelRedondo {
-                Location = new Point(26, yBusca), Size = new Size(560, 42), Raio = 11, NeonTopo = false
+                Location = new Point(26, yBusca), Size = new Size(560, 46), Raio = 18, NeonTopo = false
             };
             p.Controls.Add(caixaBusca);
             caixaBusca.Controls.Add(new Icone("olho", Cores.Muted, 22) { Location = new Point(10, 8) });
@@ -1237,18 +2017,18 @@ namespace Impulso
                 Font = new Font("Segoe UI", 11), PlaceholderText = "Buscar ajuste pelo nome ou descrição..."
             };
             caixaBusca.Controls.Add(busca);
-            var chkRec = new CheckBox {
+            var chkRec = new CaixaMarcacao {
                 Text = "Só recomendados", Location = new Point(606, yBusca + 6), Size = new Size(190, 30),
                 ForeColor = Cores.Texto, Font = new Font("Segoe UI", 10.5f, FontStyle.Bold),
-                Cursor = Cursors.Hand
+                BackColor = Cores.BG
             };
             p.Controls.Add(chkRec);
-            var lblNada = new Label {
+            var lblNada = new Etiqueta {
                 Text = "Nenhum ajuste encontrado para essa busca.", ForeColor = Cores.Muted,
                 Font = new Font("Segoe UI", 11), Location = new Point(26, yBusca + 66), AutoSize = true, Visible = false
             };
             p.Controls.Add(lblNada);
-            var fim = new Label { Text = "", Location = new Point(26, 200), Size = new Size(10, 10) };
+            var fim = new Etiqueta { Text = "", Location = new Point(26, 200), Size = new Size(10, 10) };
             p.Controls.Add(fim);
 
             // referencias para o filtro reposicionar/esconder
@@ -1258,34 +2038,16 @@ namespace Impulso
                 var doGrupo = itens.Where(a => a.Grupo == grupo).ToList();
                 if (doGrupo.Count == 0) continue;
                 string iconeGrupo = doGrupo[0].Icone;
-                var cab = new Panel { Location = new Point(26, 0), Size = new Size(944, 46), BackColor = Cores.BG };
-                cab.Paint += (s2, e2) =>
-                {
-                    var g = e2.Graphics;
-                    g.SmoothingMode = SmoothingMode.AntiAlias;
-                    using (var grad = new LinearGradientBrush(new Rectangle(0, 0, 944, 46),
-                        Color.FromArgb(8, 40, 44), Color.FromArgb(20, 12, 44), LinearGradientMode.Horizontal))
-                        Desenho.Preencher(g, new RectangleF(0, 0, 944, 44), 10, grad);
-                    using (var pen = new Pen(Cores.Accent, 2))
-                        g.DrawLine(pen, 10, 44, 934, 44);
+                var cab = new FaixaCategoria {
+                    Location = new Point(26, 0), Size = new Size(944, 52),
+                    Titulo = grupo.ToUpper(), IconeTipo = iconeGrupo
                 };
-                cab.Controls.Add(new Icone(iconeGrupo, Cores.CorIcone(iconeGrupo), 32) { Location = new Point(10, 6) });
-                cab.Controls.Add(new Label {
-                    Text = grupo.ToUpper(), Font = new Font("Segoe UI", 13, FontStyle.Bold),
-                    ForeColor = Cores.Texto, BackColor = Color.Transparent, Location = new Point(52, 10), AutoSize = true
-                });
-                var contagem = new Label {
-                    Font = new Font("Segoe UI", 10, FontStyle.Bold), ForeColor = Cores.Accent,
-                    BackColor = Color.Transparent, Location = new Point(820, 12), Size = new Size(114, 24),
-                    TextAlign = ContentAlignment.MiddleRight
-                };
-                cab.Controls.Add(contagem);
                 p.Controls.Add(cab);
                 var toggles = new List<(Ajuste, Toggle)>();
                 Action atualizarContagem = () =>
                 {
                     int ativos = toggles.Count(t => t.Item2.Ligado);
-                    contagem.Text = ativos + " / " + doGrupo.Count + " ativos";
+                    cab.Direita = ativos + " / " + doGrupo.Count + " ativos";
                     barraCats.Atualizar();
                 };
                 contadoresGrupo[grupo] = () =>
@@ -1293,33 +2055,57 @@ namespace Impulso
                 var cards = new List<(Panel, Ajuste)>();
                 foreach (var a in doGrupo)
                 {
-                    int altura = 84 + (a.Motivo != "" ? 24 : 0) + (a.Aviso != "" ? 28 : 0);
+                    int altura = 98 + (a.Motivo != "" ? 28 : 0) + (a.Aviso != "" ? 32 : 0);
                     var c = CardBase(p, 26, 0, 944, altura);
-                    c.Controls.Add(new Icone(a.Icone, Cores.CorIcone(a.Icone), 38) { Location = new Point(14, 14) });
-                    c.Controls.Add(new Label { Text = a.Nome, Font = new Font("Segoe UI", 11.5f, FontStyle.Bold), Location = new Point(64, 10), Size = new Size(680, 26) });
-                    c.Controls.Add(new Label { Text = a.Desc, ForeColor = Cores.Muted, Font = new Font("Segoe UI", 9), Location = new Point(64, 38), Size = new Size(680, 40) });
-                    int yy = 78;
+                    c.Controls.Add(new Icone(a.Icone, Cores.CorIcone(a.Icone), 40) { Location = new Point(20, 20) });
+                    c.Controls.Add(new Etiqueta { Text = a.Nome, Font = new Font("Segoe UI", 11.5f, FontStyle.Bold), Location = new Point(76, 16), Size = new Size(668, 26) });
+                    c.Controls.Add(new Etiqueta { Text = a.Desc, ForeColor = Cores.Muted, Font = new Font("Segoe UI", 9), Location = new Point(76, 46), Size = new Size(668, 40) });
+                    int yy = 90;
                     if (a.Motivo != "")
                     {
-                        c.Controls.Add(new Label {
+                        c.Controls.Add(new Etiqueta {
                             Text = a.Selo + " - " + a.Motivo, ForeColor = Cores.CorSelo(a.Selo),
-                            Font = new Font("Segoe UI", 8.5f, FontStyle.Bold), Location = new Point(64, yy), Size = new Size(680, 22)
+                            Font = new Font("Segoe UI", 8.5f, FontStyle.Bold), Location = new Point(76, yy), Size = new Size(668, 22)
                         });
-                        yy += 24;
+                        yy += 32;
                     }
                     if (a.Aviso != "")
                     {
-                        c.Controls.Add(new Icone("alerta", Cores.Amarelo, 18) { Location = new Point(64, yy) });
-                        c.Controls.Add(new Label {
+                        c.Controls.Add(new Icone("alerta", Cores.Amarelo, 18) { Location = new Point(76, yy) });
+                        c.Controls.Add(new Etiqueta {
                             Text = a.Aviso, ForeColor = Cores.Amarelo, Font = new Font("Segoe UI", 8.5f),
-                            Location = new Point(88, yy - 1), Size = new Size(656, 28)
+                            Location = new Point(100, yy - 1), Size = new Size(644, 28)
                         });
                         yy += 28;
                     }
-                    var tgl = new Toggle { Location = new Point(868, 26) };
+                    var tgl = new Toggle { Location = new Point(862, 32) };
                     tgl.Definir(AjusteLigado(a));
                     var ajuste = a;
-                    tgl.Mudou += v => { AplicarAjuste(ajuste, v); atualizarContagem(); };
+                    var tglLocal = tgl;
+                    tgl.Mudou += async v =>
+                    {
+                        if (v && (ajuste.Selo == "AVANÇADO" || ajuste.Selo == "NÃO RECOMENDO"))
+                        {
+                            var resp = MessageBox.Show(
+                                "Este ajuste é marcado como " + ajuste.Selo + ".\n\n" +
+                                ajuste.Nome + "\n" + ajuste.Desc +
+                                (ajuste.Aviso != "" ? "\n\nAviso: " + ajuste.Aviso : "") +
+                                "\n\nLigar mesmo assim? Dá para desfazer depois no mesmo interruptor.",
+                                "Confirmar ajuste " + ajuste.Selo,
+                                MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+                            if (resp != DialogResult.Yes)
+                            {
+                                tglLocal.Definir(false, true);
+                                atualizarContagem();
+                                return;
+                            }
+                        }
+                        tglLocal.Enabled = false;
+                        bool ok = await AplicarAjuste(ajuste, v);
+                        tglLocal.Enabled = true;
+                        if (!ok) tglLocal.Definir(!v, true);
+                        atualizarContagem();
+                    };
                     c.Controls.Add(tgl);
                     toggles.Add((a, tgl));
                     togglesPorAjuste[a] = tgl;
@@ -1351,7 +2137,7 @@ namespace Impulso
                         continue;
                     }
                     cab.Top = y;
-                    y += 56;
+                    y += 66;
                     foreach (var t in cards)
                     {
                         bool visivel = mostrar.Contains(t);
@@ -1359,11 +2145,11 @@ namespace Impulso
                         if (visivel)
                         {
                             t.card.Top = y;
-                            y += t.card.Height + 12;
+                            y += t.card.Height + 18;
                             visiveis++;
                         }
                     }
-                    y += 14;
+                    y += 24;
                 }
                 lblNada.Visible = visiveis == 0;
                 fim.Top = y + 10;

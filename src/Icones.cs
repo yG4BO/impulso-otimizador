@@ -18,11 +18,13 @@ namespace Impulso
             BackColor = Color.Transparent;
             DoubleBuffered = true;
         }
-        protected override void OnPaint(PaintEventArgs e)
+        protected override void OnPaint(PaintEventArgs e) => DesenharEm(e.Graphics, Width, Height);
+        // Desenha o icone em qualquer Graphics (usado pelo menu lateral, sem
+        // controle filho transparente por cima do item).
+        public void DesenharEm(Graphics g, int largura, int altura)
         {
-            var g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            float s = Math.Min(Width, Height);
+            float s = Math.Min(largura, altura);
             float u = s / 40f; // unidade
             using (var pen = new Pen(Cor, Math.Max(2f, 2.6f * u)) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
             using (var brush = new SolidBrush(Cor))

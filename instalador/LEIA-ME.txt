@@ -1,31 +1,40 @@
-OTIMIZADOR DO GABRIEL v10.0 — LEIA-ME
-====================================
+IMPULSO v12.0 — LEIA-ME
+=======================
 
 O que é
 -------
-Programa gratuito para deixar o Windows 10/11 (64 bits) mais leve e rápido:
-ajustes explicados um a um (todos reversíveis), Boost com relatório, limpeza
-de temporários (a Lixeira nunca é tocada), manutenção, memória, inicialização,
-jogos, instalação de apps, testes, cores da tela e histórico de ações com
-desfazer por item.
+Programa gratuito e de código aberto para deixar o Windows 10/11 (64 bits)
+mais leve e rápido: 168 ajustes explicados um a um (todos reversíveis),
+Boost com passo a passo ao vivo, limpeza de temporários (a Lixeira nunca é
+tocada), manutenção, memória, inicialização, jogos, instalação de apps com
+ícones reais pelo winget, Meu PC detalhado, testes, cores da tela e
+histórico de ações com desfazer por item.
 
 Sem conta, sem mensalidade. O programa NÃO desativa antivírus, UAC nem
 proteções do sistema (HVCI etc.) e pede permissão de administrador ao abrir,
 porque vários ajustes mexem no registro e em serviços do Windows.
 
+Atualização
+-----------
+Ao abrir, o Impulso consulta a página oficial no GitHub para saber se saiu
+uma versão mais nova (só essa consulta; nenhum dado seu é enviado). Se
+houver, ele avisa no Painel e na tela Sobre, e o botão abre a página da
+release no navegador — baixar e conferir o SHA-256 continua sendo você.
+Dá para desligar a consulta automática em Sobre > Atualizações.
+
 Como usar sem instalar
 ----------------------
-Basta executar Impulso.exe. Na primeira abertura ele mostra as
-boas-vindas, recomenda criar um ponto de restauração e oferece aplicar só
-os ajustes marcados como RECOMENDADO (com revisão da lista antes).
+Basta executar Impulso.exe. Na primeira abertura ele mostra as boas-vindas,
+recomenda criar um ponto de restauração e oferece aplicar só os ajustes
+marcados como RECOMENDADO (com revisão da lista antes).
 
 Como gerar o instalador (Windows)
 ---------------------------------
 1. Instale o Inno Setup 6 (jrsoftware.org).
-2. Deixe Impulso.exe na pasta acima desta (impulso-otimizador\).
+2. Deixe Impulso.exe na pasta acima desta (raiz do repositório).
 3. Abra Impulso.iss no Inno Setup Compiler e clique em Compile,
    ou rode:  ISCC.exe Impulso.iss
-4. O instalador sai em instalador\saida\Impulso-v10-instalador.exe
+4. O instalador sai em instalador\saida\Impulso-v12.0-instalador.exe
 
 Aviso do SmartScreen
 --------------------
@@ -36,10 +45,10 @@ depois em "Executar assim mesmo".
 
 Dados locais
 ------------
-Configuração (tamanho da janela, perfil de cor, boas-vindas já vistas) e
-histórico de ações ficam em %AppData%\Impulso (config.json e
-historico.json). Nada é enviado para a internet pelo programa.
-Desinstalar não apaga essa pasta; apague manualmente se quiser zerar tudo.
+Configuração (tamanho da janela, perfil de cor, boas-vindas já vistas,
+verificação de atualização), histórico de ações e logs de erro ficam em
+%AppData%\Impulso. Desinstalar não apaga essa pasta; apague manualmente se
+quiser zerar tudo.
 
 Uso por sua conta e risco: os ajustes são reversíveis e explicados na tela,
 mas crie o ponto de restauração recomendado antes de aplicar em lote.

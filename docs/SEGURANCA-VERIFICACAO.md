@@ -25,14 +25,14 @@ Passo a passo:
 
    ```text
    <código-sha256>  Impulso.exe
-   <código-sha256>  Impulso-v10.zip
+   <código-sha256>  Impulso-v12.0.zip
    ```
 
 3. Abra o PowerShell na pasta do download: Shift + botão direito num espaço vazio da pasta → "Abrir janela do PowerShell aqui" (no Windows 11 pode estar como "Abrir no Terminal").
 4. Rode o comando do arquivo que você baixou:
 
    ```powershell
-   Get-FileHash .\Impulso-v10.zip -Algorithm SHA256
+   Get-FileHash .\Impulso-v12.0.zip -Algorithm SHA256
    ```
 
    ```powershell
@@ -53,7 +53,7 @@ Ao abrir o app pela primeira vez, o Windows pode mostrar:
 
 Isso acontece por dois motivos, e nenhum deles é "foi detectado um vírus":
 
-1. **Sem assinatura digital.** Empresa paga por um certificado que assina o executável e identifica quem publicou. Pra um projeto gratuito e independente, esse custo anual é alto, então a v10 sai sem assinatura — de forma transparente, tá avisado aqui e no README.
+1. **Sem assinatura digital.** Empresa paga por um certificado que assina o executável e identifica quem publicou. Pra um projeto gratuito e independente, esse custo anual é alto, então ele sai sem assinatura — de forma transparente, tá avisado aqui e no README.
 2. **Programa novo.** O SmartScreen também usa reputação: arquivo baixado por muita gente, sem incidente, para de gerar aviso. Um app recém-lançado ainda não acumulou isso.
 
 Pra prosseguir com segurança: confirma que baixou da Release oficial, confere o SHA-256 e, batendo, clica em **Mais informações → Executar assim mesmo**. Se baixou de outro lugar ou o código não confere, não clica — apaga o arquivo.

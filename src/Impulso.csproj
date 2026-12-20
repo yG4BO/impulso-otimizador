@@ -8,10 +8,10 @@
     <RootNamespace>Impulso</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>app.ico</ApplicationIcon>
-    <Version>10.0.0</Version>
-    <AssemblyVersion>10.0.0.0</AssemblyVersion>
-    <FileVersion>10.0.0.0</FileVersion>
-    <InformationalVersion>10.0</InformationalVersion>
+    <Version>12.0</Version>
+    <AssemblyVersion>12.0.0.0</AssemblyVersion>
+    <FileVersion>12.0.0.0</FileVersion>
+    <InformationalVersion>12.0</InformationalVersion>
     <!-- Exe menor sem risco: compressao do single-file + sem pdb.
          PublishTrimmed NAO e usado: WinForms/WMI (System.Management) usam
          reflexao e o trimming pode quebrar telas em tempo de execucao. -->

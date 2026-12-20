@@ -13,13 +13,14 @@ namespace Impulso
     {
         public string Nome = "";
         public string Contador = "";
+        public string IconeTipo = "lista";
         public bool Ativa;
         bool hover;
         public event Action? Clicou;
         public Pilula(string nome, string icone, string contador)
         {
             Nome = nome; Contador = contador;
-            Height = 38;
+            Height = 44;
             Cursor = Cursors.Hand;
             DoubleBuffered = true;
             SetStyle(ControlStyles.SupportsTransparentBackColor, true);
@@ -28,11 +29,9 @@ namespace Impulso
             {
                 int wNome = TextRenderer.MeasureText(nome, f).Width;
                 int wCont = TextRenderer.MeasureText(contador, new Font("Segoe UI", 8.5f, FontStyle.Bold)).Width;
-                Width = 34 + wNome + 10 + wCont + 16;
+                Width = 40 + wNome + 12 + wCont + 20;
             }
-            var ic = new Icone(icone, Cores.CorIcone(icone), 22) { Location = new Point(8, 8) };
-            ic.Click += (s, e) => Clicou?.Invoke();
-            Controls.Add(ic);
+            IconeTipo = icone;
             Click += (s, e) => Clicou?.Invoke();
         }
         protected override void OnMouseEnter(EventArgs e) { hover = true; Invalidate(); base.OnMouseEnter(e); }
@@ -45,27 +44,32 @@ namespace Impulso
             if (Ativa)
             {
                 using (var grad = new LinearGradientBrush(r, Cores.Accent, Cores.Roxo, LinearGradientMode.Horizontal))
-                    Desenho.Preencher(g, r, 19, grad);
+                    Desenho.Preencher(g, r, 22, grad);
             }
             else
             {
-                Desenho.Preencher(g, r, 19, hover ? Cores.Card2 : Cores.Card);
+                Desenho.Preencher(g, r, 22, hover ? Cores.Card2 : Cores.Card);
                 using (var pen = new Pen(hover ? Cores.Accent : Cores.Borda))
-                    Desenho.Contorno(g, r, 19, pen);
+                    Desenho.Contorno(g, r, 22, pen);
             }
+            var estado = g.Save();
+            g.TranslateTransform(10, (Height - 24) / 2f);
+            new Icone(IconeTipo, Ativa ? Color.FromArgb(8, 12, 20)
+                                       : Cores.CorIcone(IconeTipo), 24).DesenharEm(g, 24, 24);
+            g.Restore(estado);
             Color corNome = Ativa ? Color.FromArgb(8, 12, 20) : Cores.Texto;
             Color corCont = Ativa ? Color.FromArgb(8, 12, 20) : Cores.Accent;
             using (var f = new Font("Segoe UI", 10, FontStyle.Bold))
-                TextRenderer.DrawText(g, Nome, f, new Rectangle(34, 0, Width - 34, Height), corNome,
+                TextRenderer.DrawText(g, Nome, f, new Rectangle(40, 0, Width - 40, Height), corNome,
                     TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.NoPrefix);
             using (var f = new Font("Segoe UI", 8.5f, FontStyle.Bold))
-                TextRenderer.DrawText(g, Contador, f, new Rectangle(0, 0, Width - 12, Height), corCont,
+                TextRenderer.DrawText(g, Contador, f, new Rectangle(0, 0, Width - 14, Height), corCont,
                     TextFormatFlags.VerticalCenter | TextFormatFlags.Right | TextFormatFlags.NoPrefix);
         }
     }
 
     // Fileira de pilulas (quebra em linhas) com selecao unica
-    class BarraCategorias : Panel
+    class BarraCategorias : PainelSolido
     {
         public string Selecionada = "Tudo";
         public event Action<string>? Mudou;
@@ -78,15 +82,15 @@ namespace Impulso
             foreach (var (nome, icone, contador) in categorias)
             {
                 var p = new Pilula(nome, icone, contador());
-                if (x + p.Width > largura && x > 0) { x = 0; y += 46; }
+                if (x + p.Width > largura && x > 0) { x = 0; y += 56; }
                 p.Location = new Point(x, y);
                 string n = nome;
                 p.Clicou += () => Selecionar(n);
                 Controls.Add(p);
                 itens.Add((p, contador));
-                x += p.Width + 10;
+                x += p.Width + 12;
             }
-            Height = y + 38;
+            Height = y + 44;
             Atualizar();
         }
         public void Selecionar(string nome)

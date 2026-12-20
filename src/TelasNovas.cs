@@ -43,8 +43,9 @@ namespace Impulso
             public string[] Pastas = new string[0];
             public string[] Padroes = new string[0]; // "pasta|*.db"
             public bool PararUpdate = false;
-            public CheckBox Chk = new CheckBox();
-            public Label Lbl = new Label();
+            public bool SomenteAntigos24h = false; // temporarios: poupa arquivo recente
+            public CaixaMarcacao Chk = new CaixaMarcacao();
+            public Label Lbl = new Etiqueta();
             public long Bytes = -1;
         }
         class Novo_EntradaInicio
@@ -70,7 +71,7 @@ namespace Impulso
         // ---------- helpers genericos ----------
         Button Novo_Botao(Control pai, string texto, int x, int y, int w, int h, Color fundo)
         {
-            var b = new Button {
+            var b = new BotaoRedondo { Raio = 15,
                 Text = texto, Location = new Point(x, y), Size = new Size(w, h),
                 BackColor = fundo, ForeColor = Cores.Texto, FlatStyle = FlatStyle.Flat,
                 Cursor = Cursors.Hand, Font = new Font("Segoe UI", 9.5f, FontStyle.Bold)
@@ -83,7 +84,7 @@ namespace Impulso
         Label Novo_Label(Control pai, string texto, int x, int y, int w, int h, Color cor,
                          float tamanho = 10f, bool negrito = false)
         {
-            var l = new Label {
+            var l = new Etiqueta {
                 Text = texto, Location = new Point(x, y), Size = new Size(w, h),
                 ForeColor = cor, BackColor = Color.Transparent,
                 Font = new Font("Segoe UI", tamanho, negrito ? FontStyle.Bold : FontStyle.Regular)
@@ -91,12 +92,12 @@ namespace Impulso
             pai.Controls.Add(l);
             return l;
         }
-        CheckBox Novo_Check(Control pai, string texto, int x, int y, int w, bool marcado)
+        CaixaMarcacao Novo_Check(Control pai, string texto, int x, int y, int w, bool marcado)
         {
-            var c = new CheckBox {
+            var c = new CaixaMarcacao {
                 Text = texto, Location = new Point(x, y), Size = new Size(w, 26),
                 ForeColor = Cores.Texto, BackColor = Color.Transparent, Checked = marcado,
-                Font = new Font("Segoe UI", 9.5f), Cursor = Cursors.Hand
+                Font = new Font("Segoe UI", 9.5f)
             };
             pai.Controls.Add(c);
             return c;
@@ -104,9 +105,9 @@ namespace Impulso
         // Cabecalho padrao dentro de um card largo (icone + titulo + descricao). Conteudo a partir de y=80.
         void Novo_TituloCard(Panel card, string icone, string titulo, string desc)
         {
-            card.Controls.Add(new Icone(icone, Cores.CorIcone(icone), 34) { Location = new Point(14, 12) });
-            Novo_Label(card, titulo, 58, 12, card.Width - 78, 26, Cores.Texto, 12f, true);
-            Novo_Label(card, desc, 58, 40, card.Width - 78, 38, Cores.Muted, 9f);
+            card.Controls.Add(new Icone(icone, Cores.CorIcone(icone), 36) { Location = new Point(20, 16) });
+            Novo_Label(card, titulo, 68, 16, card.Width - 90, 26, Cores.Texto, 12f, true);
+            Novo_Label(card, desc, 68, 44, card.Width - 90, 34, Cores.Muted, 9f);
         }
         void Novo_LimparContainer(Panel container)
         {
@@ -119,7 +120,7 @@ namespace Impulso
         }
         void Novo_Espacador(Panel p, int y)
         {
-            p.Controls.Add(new Label { Text = "", Location = new Point(26, y), Size = new Size(10, 10) });
+            p.Controls.Add(new Etiqueta { Text = "", Location = new Point(26, y), Size = new Size(10, 10) });
         }
         string Novo_Truncar(string s, int max)
         {
@@ -136,7 +137,13 @@ namespace Impulso
             return bytes + " B";
         }
         // Executa um processo capturando a saida, sem travar a interface.
-        async Task<(int codigo, string saida)> Novo_RodarProcesso(string arquivo, string argumentos, int timeoutMs = 0)
+        // v11.3: stdout/stderr chegam LINHA A LINHA (streaming) e cada linha
+        // pode ser mostrada na hora via aoLinha (passo a passo). Sem deadlock
+        // de pipe cheio, com timeout honesto e cancelamento opcional (botao
+        // Cancelar mata a arvore do processo filho).
+        async Task<(int codigo, string saida, bool timeout)> Novo_RodarProcesso(
+            string arquivo, string argumentos, int timeoutMs = 0,
+            Action<string>? aoLinha = null, bool cancelavel = false)
         {
             try
             {
@@ -147,29 +154,55 @@ namespace Impulso
                 try { psi.StandardOutputEncoding = Encoding.UTF8; psi.StandardErrorEncoding = Encoding.UTF8; } catch { }
                 using (var proc = Process.Start(psi))
                 {
-                    if (proc == null) return (-1, "");
-                    var tOut = proc.StandardOutput.ReadToEndAsync();
-                    var tErr = proc.StandardError.ReadToEndAsync();
-                    if (timeoutMs > 0)
+                    if (proc == null) return (-1, "", false);
+                    var acumulado = new StringBuilder();
+                    var trava = new object();
+                    void Receber(string? linha)
                     {
-                        using (var cts = new CancellationTokenSource(timeoutMs))
+                        if (linha == null) return;
+                        lock (trava) acumulado.AppendLine(linha);
+                        try { aoLinha?.Invoke(linha); } catch { }
+                    }
+                    proc.OutputDataReceived += (s, e) => Receber(e.Data);
+                    proc.ErrorDataReceived += (s, e) => Receber(e.Data);
+                    proc.BeginOutputReadLine();
+                    proc.BeginErrorReadLine();
+                    if (cancelavel)
+                    {
+                        processoOperacao = proc;
+                        ctsOperacao = new CancellationTokenSource();
+                    }
+                    bool estourou = false, cancelado = false;
+                    using (var ctsTimeout = timeoutMs > 0
+                        ? new CancellationTokenSource(timeoutMs)
+                        : new CancellationTokenSource())
+                    using (var ctsLigado = CancellationTokenSource.CreateLinkedTokenSource(
+                        ctsTimeout.Token,
+                        cancelavel && ctsOperacao != null ? ctsOperacao.Token : CancellationToken.None))
+                    {
+                        try { await proc.WaitForExitAsync(ctsLigado.Token); }
+                        catch (OperationCanceledException)
                         {
-                            try { await proc.WaitForExitAsync(cts.Token); }
-                            catch (OperationCanceledException)
-                            {
-                                try { proc.Kill(true); } catch { }
-                            }
+                            cancelado = cancelavel && ctsOperacao != null && ctsOperacao.IsCancellationRequested;
+                            estourou = !cancelado;
+                            try { proc.Kill(true); } catch { }
+                            try { await proc.WaitForExitAsync(); } catch { }
                         }
                     }
-                    else await proc.WaitForExitAsync();
-                    string saida = ((await tOut) + (await tErr)).Trim();
+                    // Espera curta pelas ultimas linhas das streams.
+                    try { await Task.WhenAny(Task.Run(() => proc.WaitForExit()), Task.Delay(3000)); } catch { }
+                    string saida;
+                    lock (trava) saida = acumulado.ToString().Trim();
+                    if (cancelado) saida = (saida + "\n[cancelado pelo usuário]").Trim();
                     int cod;
-                    try { cod = proc.ExitCode; } catch { cod = -1; }
-                    return (cod, saida);
+                    try { cod = (estourou || cancelado) ? -1 : proc.ExitCode; } catch { cod = -1; }
+                    if (cancelavel && processoOperacao == proc) processoOperacao = null;
+                    return (cod, saida, estourou);
                 }
             }
-            catch (Exception ex) { return (-1, "ERRO: " + ex.Message); }
+            catch (Exception ex) { return (-1, "ERRO: " + ex.Message, false); }
         }
+        bool Novo_FoiCancelado(string saida) => saida != null && saida.Contains("[cancelado pelo usuário]");
         // PowerShell silencioso que devolve a saida (para consultas). Acoes visiveis usam RodarPS.
         async Task<string> Novo_PS_Saida(string comando, int timeoutMs = 60000)
         {
@@ -501,9 +534,8 @@ namespace Impulso
             var cardVel = CardBase(p, 26, y, 944, 216);
             Novo_TituloCard(cardVel, "rede", "Velocidade de internet (download)",
                 "Baixa um arquivo de teste de 25 MB do servidor da Cloudflare e mede a velocidade real. Atenção: consome cerca de 25 MB do seu plano.");
-            var barraVel = new ProgressBar {
-                Location = new Point(14, 104), Size = new Size(916, 22),
-                Minimum = 0, Maximum = 100, Style = ProgressBarStyle.Continuous
+            var barraVel = new BarraProgressoNeon {
+                Location = new Point(14, 104), Size = new Size(916, 22)
             };
             cardVel.Controls.Add(barraVel);
             var lblVel = Novo_Label(cardVel, "Nenhum teste ainda nesta sessão.", 14, 136, 700, 56, Cores.Muted, 10.5f);
@@ -514,7 +546,7 @@ namespace Impulso
                 barraVel.Value = 0;
                 lblVel.ForeColor = Cores.Texto;
                 lblVel.Text = "Baixando arquivo de teste (25 MB)...";
-                Log("Teste de velocidade iniciado (download de 25 MB da Cloudflare).");
+                Etapa("▶ Teste de velocidade: baixando 25 MB da Cloudflare para medir...");
                 try
                 {
                     const long totalEsperado = 25000000;
@@ -564,7 +596,7 @@ namespace Impulso
                     string pingTxt = okPing > 0 ? (somaPing / okPing).ToString("0") + " ms" : "sem resposta";
                     lblVel.Text = "Download: " + mbps.ToString("0.0") + " Mbps (" + (baixado / 1048576.0).ToString("0.0") +
                                   " MB em " + sw.Elapsed.TotalSeconds.ToString("0.0") + "s)\nPing médio (1.1.1.1): " + pingTxt;
-                    Log("Velocidade: " + mbps.ToString("0.0") + " Mbps de download, ping médio " + pingTxt + ".");
+                    Etapa("✔ Velocidade: " + mbps.ToString("0.0") + " Mbps de download, ping médio " + pingTxt + ".");
                 }
                 catch (Exception ex)
                 {
@@ -610,7 +642,7 @@ namespace Impulso
                 TopMost = true, KeyPreview = true, BackColor = cores[0], Text = "Teste de pixels mortos",
                 Cursor = Cursors.Hand
             };
-            var dica = new Label {
+            var dica = new Etiqueta {
                 Dock = DockStyle.Bottom, Height = 34, TextAlign = ContentAlignment.MiddleCenter,
                 BackColor = Color.Transparent, ForeColor = Color.White,
                 Font = new Font("Segoe UI", 11, FontStyle.Bold),
@@ -795,33 +827,47 @@ namespace Impulso
                 "Alguns instaladores pedem permissão de administrador (janela do UAC). Se o programa já estiver instalado, o winget avisa no log.");
             Novo_Label(topo, "Buscar:", 14, 88, 56, 24, Cores.Muted, 9.5f);
             var busca = new TextBox {
-                Location = new Point(72, 86), Size = new Size(360, 26),
-                BackColor = Color.FromArgb(8, 9, 18), ForeColor = Cores.Texto,
-                BorderStyle = BorderStyle.FixedSingle, Font = new Font("Segoe UI", 10)
+                Location = new Point(72, 88), Size = new Size(360, 26),
+                BackColor = Color.FromArgb(16, 19, 38), ForeColor = Cores.Texto,
+                BorderStyle = BorderStyle.None, Font = new Font("Segoe UI", 10),
+                PlaceholderText = "nome, descrição ou categoria..."
             };
             topo.Controls.Add(busca);
             var lblSel = Novo_Label(topo, "0 selecionado(s)", 452, 88, 180, 24, Cores.Accent, 10f, true);
             var btnLote = Novo_Botao(topo, "Instalar selecionados", 660, 80, 262, 36, Cores.Roxo);
 
-            var container = new Panel { Location = new Point(26, yTopoApps + 136), Size = new Size(944, 100), BackColor = Cores.BG };
+            var container = new PainelSolido { Location = new Point(26, yTopoApps + 136), Size = new Size(944, 100), BackColor = Cores.BG };
             p.Controls.Add(container);
-            var espacador = new Label { Text = "", Size = new Size(10, 10) };
+            var espacador = new Etiqueta { Text = "", Size = new Size(10, 10) };
             p.Controls.Add(espacador);
 
             async Task<bool> InstalarCore(Novo_AppInfo app)
             {
-                Log("Instalando " + app.Nome + " (" + app.Id + ") via winget...");
+                IniciarOperacao("Instalar " + app.Nome, cancelavel: true, abrirJa: true);
+                Etapa("▶ Instalando " + app.Nome + " (" + app.Id + ") via winget — acompanhe cada passo abaixo (dá para cancelar).");
                 var r = await Novo_RodarProcesso("winget",
-                    "install --id " + app.Id + " -e --accept-source-agreements --accept-package-agreements");
+                    "install --id " + app.Id + " -e --accept-source-agreements --accept-package-agreements",
+                    30 * 60 * 1000, LinhaSaida, cancelavel: true);
                 if (r.codigo == 0)
                 {
-                    Log(app.Nome + " instalado com sucesso.");
-                    RegistrarHistorico("Instalação", app.Nome + " instalado", "Via winget (" + app.Id + ").");
+                    Etapa("✔ " + app.Nome + " instalado com sucesso.");
+                    EncerrarOperacao(app.Nome + " instalado.");
+                    RegistrarHistorico("Instalação", app.Nome + " instalado", "Via winget (" + app.Id + ").",
+                        sucesso: true);
                     return true;
                 }
-                Log(app.Nome + ": winget terminou com código " + r.codigo +
-                    " (pode já estar instalado ou precisar de administrador).");
-                if (r.saida != "") Log(Novo_Truncar(r.saida.Replace("\r", " "), 600));
+                bool cancelado = Novo_FoiCancelado(r.saida);
+                Etapa(cancelado
+                    ? "■ Instalação de " + app.Nome + " cancelada por você."
+                    : app.Nome + (r.timeout
+                        ? ": instalação interrompida por passar de 30 min."
+                        : ": winget terminou com código " + r.codigo +
+                          " (pode já estar instalado ou precisar de administrador; veja a saída acima)."));
+                EncerrarOperacao(cancelado ? "Instalação cancelada." : "Falha ao instalar " + app.Nome + ".");
+                RegistrarHistorico("Instalação", app.Nome + " FALHOU ao instalar",
+                    "Via winget (" + app.Id + "), código " + r.codigo + (r.timeout ? " (timeout)" : "") +
+                    (cancelado ? " (cancelado pelo usuário)" : "") + ".",
+                    sucesso: false);
                 return false;
             }
 
@@ -843,27 +889,20 @@ namespace Impulso
                     if (app.Categoria != categoriaAtual)
                     {
                         categoriaAtual = app.Categoria;
-                        var cab = new Panel { Location = new Point(0, yy), Size = new Size(944, 42), BackColor = Cores.BG };
-                        cab.Paint += (s2, e2) =>
-                        {
-                            using (var grad = new System.Drawing.Drawing2D.LinearGradientBrush(new Rectangle(0, 0, 944, 42),
-                                Color.FromArgb(8, 40, 44), Color.FromArgb(20, 12, 44),
-                                System.Drawing.Drawing2D.LinearGradientMode.Horizontal))
-                                e2.Graphics.FillRectangle(grad, 0, 0, 944, 42);
-                            using (var pen = new Pen(Cores.Accent, 2))
-                                e2.Graphics.DrawLine(pen, 0, 40, 944, 40);
+                        var cab = new FaixaCategoria {
+                            Location = new Point(0, yy), Size = new Size(944, 44),
+                            Titulo = categoriaAtual.ToUpper(), IconeTipo = app.Icone
                         };
-                        cab.Controls.Add(new Icone(app.Icone, Cores.CorIcone(app.Icone), 28) { Location = new Point(8, 6) });
-                        Novo_Label(cab, categoriaAtual.ToUpper(), 46, 8, 700, 26, Cores.Texto, 12f, true);
                         container.Controls.Add(cab);
                         yy += 50;
                     }
-                    var linha = new Panel { Location = new Point(0, yy), Size = new Size(944, 56), BackColor = Cores.Card };
-                    var chk = new CheckBox {
-                        Location = new Point(14, 17), Size = new Size(22, 22),
-                        BackColor = Color.Transparent, Cursor = Cursors.Hand,
+                    var linha = new PainelRedondo { Location = new Point(0, yy), Size = new Size(944, 56), Raio = 18, NeonTopo = false, Sombra = false };
+                    var chk = new CaixaMarcacao {
+                        Location = new Point(14, 16), Size = new Size(24, 24),
+                        BackColor = Color.Transparent,
                         Checked = selecionados.Contains(app.Id)
                     };
+                    chk.AccessibleName = "Selecionar " + app.Nome;
                     var appLocal = app;
                     chk.CheckedChanged += (s2, e2) =>
                     {
@@ -872,7 +911,7 @@ namespace Impulso
                         lblSel.Text = selecionados.Count + " selecionado(s)";
                     };
                     linha.Controls.Add(chk);
-                    linha.Controls.Add(new Icone(app.Icone, Cores.CorIcone(app.Icone), 30) { Location = new Point(44, 13) });
+                    linha.Controls.Add(new IconeApp(app.Id, app.Icone) { Location = new Point(42, 8) });
                     Novo_Label(linha, app.Nome, 86, 6, 700, 22, Cores.Texto, 10.5f, true);
                     Novo_Label(linha, app.Desc + "   [" + app.Id + "]", 86, 30, 720, 20, Cores.Muted, 8.5f);
                     var btn = Novo_Botao(linha, "Instalar", 828, 12, 102, 32, Cores.Card2);
@@ -904,6 +943,7 @@ namespace Impulso
                 }
                 container.Height = yy + 6;
                 espacador.Location = new Point(26, yTopoApps + 136 + container.Height + 16);
+                EscalarConteudo();
             }
 
             busca.TextChanged += (s2, e2) => Desenhar(busca.Text.Trim());
@@ -915,14 +955,16 @@ namespace Impulso
                 if (fila.Count == 0) { Log("Marque pelo menos um programa para instalar em lote."); return; }
                 instalando = true;
                 btnLote.Enabled = false;
-                Log("=== Instalação em lote: " + fila.Count + " programa(s), um de cada vez ===");
+                AbrirLogProgresso();
+                Etapa("=== Instalação em lote: " + fila.Count + " programa(s), um de cada vez ===");
                 int ok = 0;
                 for (int i = 0; i < fila.Count; i++)
                 {
                     btnLote.Text = "Instalando " + (i + 1) + " de " + fila.Count + "...";
+                    Etapa("Programa " + (i + 1) + " de " + fila.Count + ": " + fila[i].Nome);
                     if (await InstalarCore(fila[i])) ok++;
                 }
-                Log("=== Lote concluído: " + ok + " de " + fila.Count + " instalado(s) com sucesso ===");
+                Etapa("=== Lote concluído: " + ok + " de " + fila.Count + " instalado(s) com sucesso ===");
                 btnLote.Text = "Instalar selecionados";
                 btnLote.Enabled = true;
                 instalando = false;
@@ -931,42 +973,78 @@ namespace Impulso
         }
 
         // ---------- 3. Limpeza ----------
-        long Novo_TamanhoPasta(string pasta)
+        // Limpeza segura (v10.1): nunca segue juncao/symlink (reparse point),
+        // nunca toca a Lixeira, e temporario so apaga com mais de 24h.
+        // A medicao usa as mesmas regras da limpeza (numero honesto).
+        static bool Novo_EhReparse(string caminho)
         {
-            long total = 0;
+            try { return (File.GetAttributes(caminho) & FileAttributes.ReparsePoint) != 0; }
+            catch { return true; } // na duvida, nao mexe
+        }
+        static bool Novo_PodeApagar(FileInfo arquivo, bool somenteAntigos24h)
+        {
             try
             {
-                if (!Directory.Exists(pasta)) return 0;
-                var opcoes = new System.IO.EnumerationOptions {
-                    IgnoreInaccessible = true, RecurseSubdirectories = true,
-                    AttributesToSkip = FileAttributes.None
-                };
-                foreach (var arquivo in Directory.EnumerateFiles(pasta, "*", opcoes))
+                if ((arquivo.Attributes & FileAttributes.ReparsePoint) != 0) return false;
+                if (somenteAntigos24h &&
+                    arquivo.LastWriteTimeUtc > DateTime.UtcNow.AddHours(-24)) return false;
+                return true;
+            }
+            catch { return false; }
+        }
+        // Percorre a pasta manualmente, sem descer em juncoes/symlinks.
+        static IEnumerable<FileInfo> Novo_ArquivosSeguros(string pasta, bool somenteAntigos24h)
+        {
+            var pilha = new Stack<string>();
+            if (Directory.Exists(pasta) && !Novo_EhReparse(pasta)) pilha.Push(pasta);
+            while (pilha.Count > 0)
+            {
+                string atual = pilha.Pop();
+                string[] subpastas;
+                try { subpastas = Directory.GetDirectories(atual); }
+                catch { subpastas = new string[0]; }
+                foreach (var sub in subpastas)
+                    if (!Novo_EhReparse(sub)) pilha.Push(sub);
+                string[] arquivos;
+                try { arquivos = Directory.GetFiles(atual); }
+                catch { arquivos = new string[0]; }
+                foreach (var caminho in arquivos)
                 {
-                    try { total += new FileInfo(arquivo).Length; } catch { }
+                    FileInfo info;
+                    try { info = new FileInfo(caminho); } catch { continue; }
+                    if (Novo_PodeApagar(info, somenteAntigos24h)) yield return info;
                 }
             }
-            catch { }
+        }
+        long Novo_TamanhoPasta(string pasta, bool somenteAntigos24h = false)
+        {
+            long total = 0;
+            foreach (var arquivo in Novo_ArquivosSeguros(pasta, somenteAntigos24h))
+            {
+                try { total += arquivo.Length; } catch { }
+            }
             return total;
         }
         long Novo_TamanhoCat(Novo_CatLimpeza cat)
         {
             long total = 0;
-            foreach (var pasta in cat.Pastas) total += Novo_TamanhoPasta(pasta);
+            foreach (var pasta in cat.Pastas) total += Novo_TamanhoPasta(pasta, cat.SomenteAntigos24h);
             foreach (var padrao in cat.Padroes)
             {
                 try
                 {
                     var partes = padrao.Split('|');
-                    if (partes.Length == 2 && Directory.Exists(partes[0]))
+                    if (partes.Length == 2 && Directory.Exists(partes[0]) && !Novo_EhReparse(partes[0]))
                     {
-                        var opcoes = new System.IO.EnumerationOptions {
-                            IgnoreInaccessible = true, RecurseSubdirectories = false,
-                            AttributesToSkip = FileAttributes.None
-                        };
-                        foreach (var arquivo in Directory.EnumerateFiles(partes[0], partes[1], opcoes))
+                        foreach (var caminho in Directory.GetFiles(partes[0], partes[1]))
                         {
-                            try { total += new FileInfo(arquivo).Length; } catch { }
+                            try
+                            {
+                                var info = new FileInfo(caminho);
+                                if (Novo_PodeApagar(info, cat.SomenteAntigos24h))
+                                    total += info.Length;
+                            }
+                            catch { }
                         }
                     }
                 }
@@ -974,38 +1052,50 @@ namespace Impulso
             }
             return total;
         }
-        // Apaga o CONTEUDO das pastas (nunca a pasta raiz, nunca a Lixeira). Devolve bytes liberados.
+        // Apaga o CONTEUDO das pastas (nunca a pasta raiz, nunca a Lixeira,
+        // nunca atraves de juncao/symlink). Devolve bytes liberados.
         long Novo_LimparCat(Novo_CatLimpeza cat)
         {
             long liberado = 0;
-            var opcoes = new System.IO.EnumerationOptions {
-                IgnoreInaccessible = true, RecurseSubdirectories = true,
-                AttributesToSkip = FileAttributes.None
-            };
             foreach (var pasta in cat.Pastas)
             {
+                foreach (var arquivo in Novo_ArquivosSeguros(pasta, cat.SomenteAntigos24h).ToList())
+                {
+                    try
+                    {
+                        long tam = arquivo.Length;
+                        File.SetAttributes(arquivo.FullName, FileAttributes.Normal);
+                        File.Delete(arquivo.FullName);
+                        liberado += tam;
+                    }
+                    catch { }
+                }
+                // Remove subpastas que ficaram vazias (sem tocar em juncoes).
                 try
                 {
-                    if (!Directory.Exists(pasta)) continue;
-                    var arquivos = new List<string>();
-                    try { arquivos.AddRange(Directory.EnumerateFiles(pasta, "*", opcoes)); } catch { }
-                    foreach (var arquivo in arquivos)
+                    if (Directory.Exists(pasta) && !Novo_EhReparse(pasta))
                     {
-                        try
+                        var subpastas = new List<string>();
+                        var pilha = new Stack<string>();
+                        pilha.Push(pasta);
+                        while (pilha.Count > 0)
                         {
-                            long tam = new FileInfo(arquivo).Length;
-                            File.SetAttributes(arquivo, FileAttributes.Normal);
-                            File.Delete(arquivo);
-                            liberado += tam;
+                            string atual = pilha.Pop();
+                            string[] subs;
+                            try { subs = Directory.GetDirectories(atual); }
+                            catch { subs = new string[0]; }
+                            foreach (var sub in subs)
+                            {
+                                if (Novo_EhReparse(sub)) continue;
+                                subpastas.Add(sub);
+                                pilha.Push(sub);
+                            }
                         }
-                        catch { }
-                    }
-                    var subpastas = new List<string>();
-                    try { subpastas.AddRange(Directory.EnumerateDirectories(pasta, "*", opcoes)); } catch { }
-                    subpastas.Sort((a, b) => b.Length.CompareTo(a.Length));
-                    foreach (var sub in subpastas)
-                    {
-                        try { Directory.Delete(sub, false); } catch { }
+                        subpastas.Sort((a, b) => b.Length.CompareTo(a.Length));
+                        foreach (var sub in subpastas)
+                        {
+                            try { Directory.Delete(sub, false); } catch { }
+                        }
                     }
                 }
                 catch { }
@@ -1015,20 +1105,16 @@ namespace Impulso
                 try
                 {
                     var partes = padrao.Split('|');
-                    if (partes.Length != 2 || !Directory.Exists(partes[0])) continue;
-                    var opcoesTopo = new System.IO.EnumerationOptions {
-                        IgnoreInaccessible = true, RecurseSubdirectories = false,
-                        AttributesToSkip = FileAttributes.None
-                    };
-                    var arquivos = new List<string>();
-                    try { arquivos.AddRange(Directory.EnumerateFiles(partes[0], partes[1], opcoesTopo)); } catch { }
-                    foreach (var arquivo in arquivos)
+                    if (partes.Length != 2 || !Directory.Exists(partes[0]) || Novo_EhReparse(partes[0])) continue;
+                    foreach (var caminho in Directory.GetFiles(partes[0], partes[1]))
                     {
                         try
                         {
-                            long tam = new FileInfo(arquivo).Length;
-                            File.SetAttributes(arquivo, FileAttributes.Normal);
-                            File.Delete(arquivo);
+                            var info = new FileInfo(caminho);
+                            if (!Novo_PodeApagar(info, cat.SomenteAntigos24h)) continue;
+                            long tam = info.Length;
+                            File.SetAttributes(caminho, FileAttributes.Normal);
+                            File.Delete(caminho);
                             liberado += tam;
                         }
                         catch { }
@@ -1048,11 +1134,11 @@ namespace Impulso
             var cats = new List<Novo_CatLimpeza>
             {
                 new Novo_CatLimpeza { Nome = "Temporários do usuário", Icone = "vassoura",
-                    Desc = "Arquivos temporários dos programas (%TEMP%). Seguro apagar; o que estiver em uso e pulado.",
-                    Pastas = new[] { Path.GetTempPath() } },
+                    Desc = "Arquivos temporários dos programas (%TEMP%) com mais de 24h. Os recentes e os em uso são poupados.",
+                    Pastas = new[] { Path.GetTempPath() }, SomenteAntigos24h = true },
                 new Novo_CatLimpeza { Nome = "Temporários do Windows", Icone = "vassoura",
-                    Desc = "Pasta Temp do sistema (C:\\Windows\\Temp).",
-                    Pastas = new[] { Path.Combine(windows, "Temp") } },
+                    Desc = "Pasta Temp do sistema (C:\\Windows\\Temp), só arquivos com mais de 24h.",
+                    Pastas = new[] { Path.Combine(windows, "Temp") }, SomenteAntigos24h = true },
                 new Novo_CatLimpeza { Nome = "Cache do Windows Update", Icone = "rede",
                     Desc = "Instaladores de atualizações já baixados. O serviço wuauserv e parado e religado durante a limpeza.",
                     Pastas = new[] { Path.Combine(windows, "SoftwareDistribution", "Download") }, PararUpdate = true },
@@ -1091,10 +1177,11 @@ namespace Impulso
             foreach (var cat in cats)
             {
                 var card = CardBase(p, 26, y, 944, 76);
-                cat.Chk = new CheckBox {
+                cat.Chk = new CaixaMarcacao {
                     Location = new Point(16, 26), Size = new Size(24, 24),
-                    BackColor = Color.Transparent, Cursor = Cursors.Hand, Checked = true
+                    BackColor = Color.Transparent, Checked = true
                 };
+                cat.Chk.AccessibleName = "Limpar " + cat.Nome;
                 card.Controls.Add(cat.Chk);
                 card.Controls.Add(new Icone(cat.Icone, Cores.CorIcone(cat.Icone), 32) { Location = new Point(50, 22) });
                 Novo_Label(card, cat.Nome, 94, 10, 600, 24, Cores.Texto, 11f, true);
@@ -1120,19 +1207,25 @@ namespace Impulso
                 ocupado = true;
                 btnAnalisar.Enabled = false;
                 btnLimpar.Enabled = false;
+                IniciarOperacao("Análise de limpeza", cancelavel: false);
                 try
                 {
+                    int idxCat = 0;
                     foreach (var cat in cats)
                     {
+                        idxCat++;
                         lblStatus.Text = "Medindo: " + cat.Nome + "...";
+                        Etapa("Análise " + idxCat + " de " + cats.Count + ": medindo " + cat.Nome + "...");
                         cat.Lbl.Text = "...";
                         var catLocal = cat;
                         cat.Bytes = await Task.Run(() => Novo_TamanhoCat(catLocal));
                         cat.Lbl.Text = Novo_FormatarBytes(cat.Bytes);
+                        Etapa("    " + cat.Nome + ": " + Novo_FormatarBytes(cat.Bytes) + " recuperáveis.");
                         AtualizarTotal();
                     }
                     lblStatus.Text = "Análise concluída. Marque as categorias e clique em Limpar selecionados.";
-                    Log("Limpeza: análise concluída. " + lblTotal.Text + " recuperáveis nas categorias listadas.");
+                    Etapa("✔ Análise de limpeza concluída. " + lblTotal.Text + " recuperáveis nas categorias listadas.");
+                    EncerrarOperacao("Análise de limpeza concluída.");
                 }
                 catch (Exception ex)
                 {
@@ -1159,29 +1252,36 @@ namespace Impulso
                 ocupado = true;
                 btnAnalisar.Enabled = false;
                 btnLimpar.Enabled = false;
+                IniciarOperacao("Limpeza", cancelavel: false, abrirJa: true);
+                Etapa("▶ Limpeza de " + escolhidas.Count + " categoria(s) — acompanhe cada passo abaixo. A Lixeira não será tocada.");
+                bool pararUpdate = escolhidas.Any(c => c.PararUpdate);
+                bool parouUpdate = false;
                 try
                 {
-                    bool pararUpdate = escolhidas.Any(c => c.PararUpdate);
                     if (pararUpdate)
                     {
                         lblStatus.Text = "Parando o serviço Windows Update (wuauserv)...";
-                        await Novo_RodarProcesso("net", "stop wuauserv", 60000);
+                        Etapa("Parando o serviço Windows Update (wuauserv) para limpar o cache dele...");
+                        var rStop = await Novo_RodarProcesso("net", "stop wuauserv", 60000);
+                        parouUpdate = rStop.codigo == 0 || rStop.timeout;
+                        if (rStop.codigo != 0)
+                            Log("Limpeza: não foi possível parar o wuauserv (código " + rStop.codigo +
+                                "); limpando o que der.");
                     }
                     long liberadoTotal = 0;
+                    int idxLimpeza = 0;
                     foreach (var cat in escolhidas)
                     {
+                        idxLimpeza++;
                         lblStatus.Text = "Limpando: " + cat.Nome + "...";
+                        Etapa("Limpeza " + idxLimpeza + " de " + escolhidas.Count + ": " + cat.Nome + "...");
                         var catLocal = cat;
                         long liberado = await Task.Run(() => Novo_LimparCat(catLocal));
                         liberadoTotal += liberado;
-                        Log("Limpeza - " + cat.Nome + ": " + Novo_FormatarBytes(liberado) + " liberados.");
+                        Etapa("✔ " + cat.Nome + ": " + Novo_FormatarBytes(liberado) + " liberados.");
                     }
-                    if (pararUpdate)
-                    {
-                        lblStatus.Text = "Religando o serviço Windows Update (wuauserv)...";
-                        await Novo_RodarProcesso("net", "start wuauserv", 60000);
-                    }
-                    Log("Limpeza concluída: " + Novo_FormatarBytes(liberadoTotal) + " liberados no total. Lixeira não foi tocada.");
+                    Etapa("✔ Limpeza concluída: " + Novo_FormatarBytes(liberadoTotal) + " liberados no total. Lixeira não foi tocada.");
+                    EncerrarOperacao("Limpeza concluída: " + Novo_FormatarBytes(liberadoTotal) + " liberados.");
                     RegistrarHistorico("Limpeza", "Limpeza seletiva concluída",
                         Novo_FormatarBytes(liberadoTotal) + " liberados em " + escolhidas.Count + " categoria(s). Lixeira não foi tocada.");
                     lblStatus.Text = "Limpeza concluída: " + Novo_FormatarBytes(liberadoTotal) + " liberados. Remedindo...";
@@ -1189,7 +1289,21 @@ namespace Impulso
                 catch (Exception ex)
                 {
                     Log("ERRO na limpeza: " + ex.Message);
+                    LogArquivo.Registrar("Limpeza seletiva", ex);
                     lblStatus.Text = "Erro na limpeza: " + ex.Message;
+                }
+                finally
+                {
+                    // Religa o Windows Update mesmo se a limpeza falhar no meio.
+                    if (pararUpdate && parouUpdate)
+                    {
+                        lblStatus.Text = "Religando o serviço Windows Update (wuauserv)...";
+                        Etapa("Religando o serviço Windows Update (wuauserv)...");
+                        var rStart = await Novo_RodarProcesso("net", "start wuauserv", 60000);
+                        if (rStart.codigo != 0)
+                            Log("ATENÇÃO: não foi possível religar o wuauserv (código " + rStart.codigo +
+                                "). Ele volta sozinho ao reiniciar, ou rode 'net start wuauserv' como administrador.");
+                    }
                 }
                 ocupado = false;
                 await Analisar();
@@ -1339,9 +1453,9 @@ namespace Impulso
             var lblContagem = Novo_Label(topo, "", 14, 92, 500, 26, Cores.Accent, 11f, true);
             var btnRecarregar = Novo_Botao(topo, "Recarregar lista", 742, 84, 188, 40, Cores.Card2);
 
-            var container = new Panel { Location = new Point(26, 242), Size = new Size(944, 100), BackColor = Cores.BG };
+            var container = new PainelSolido { Location = new Point(26, 242), Size = new Size(944, 100), BackColor = Cores.BG };
             p.Controls.Add(container);
-            var espacador = new Label { Text = "", Size = new Size(10, 10) };
+            var espacador = new Etiqueta { Text = "", Size = new Size(10, 10) };
             p.Controls.Add(espacador);
 
             void Desenhar()
@@ -1395,6 +1509,7 @@ namespace Impulso
                 }
                 container.Height = yy + 6;
                 espacador.Location = new Point(26, 242 + container.Height + 16);
+                EscalarConteudo();
             }
             btnRecarregar.Click += (s2, e2) => { Desenhar(); Log("Lista de inicialização recarregada."); };
             Desenhar();
@@ -1460,18 +1575,18 @@ namespace Impulso
         }
         async Task Novo_PrepararParaJogar()
         {
-            Log("Preparando o PC para jogar...");
+            AbrirLogProgresso(); Etapa("▶ Preparando o PC para jogar: liberar RAM, Modo de Jogo e energia...");
             string r = await Task.Run(() => LiberarMemoria());
             Log(r);
             try
             {
                 using (var k = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\GameBar"))
                     k.SetValue("AutoGameModeEnabled", 1, RegistryValueKind.DWord);
-                Log("Modo de Jogo ativado.");
+                Etapa("✔ Modo de Jogo ativado.");
             }
             catch (Exception ex) { Log("ERRO ao ativar Modo de Jogo: " + ex.Message); }
             var energia = await Novo_RodarProcesso("powercfg", "/setactive 8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c", 30000);
-            Log(energia.codigo == 0 ? "Energia em alto desempenho." : "Não foi possível mudar o plano de energia (código " + energia.codigo + ").");
+            Etapa(energia.codigo == 0 ? "✔ Energia em alto desempenho." : "Não foi possível mudar o plano de energia (código " + energia.codigo + ").");
         }
         void Novo_AbrirPrograma(string caminhoOuUrl, string nome)
         {
@@ -1532,10 +1647,10 @@ namespace Impulso
             var btnRecarregar = Novo_Botao(cardLista, "Recarregar lista", 742, 74, 188, 36, Cores.Card2);
             y += 110 + 12;
 
-            var container = new Panel { Location = new Point(26, y), Size = new Size(944, 60), BackColor = Cores.BG };
+            var container = new PainelSolido { Location = new Point(26, y), Size = new Size(944, 60), BackColor = Cores.BG };
             p.Controls.Add(container);
             int yManual = y + 80;
-            var espacador = new Label { Text = "", Size = new Size(10, 10) };
+            var espacador = new Etiqueta { Text = "", Size = new Size(10, 10) };
             p.Controls.Add(espacador);
 
             // card de jogo manual (reposicionado conforme o tamanho da lista)
@@ -1648,7 +1763,7 @@ namespace Impulso
                     }
                     foreach (var jogo in jogos)
                     {
-                        var linha = new Panel { Location = new Point(0, yy), Size = new Size(944, 58), BackColor = Cores.Card };
+                        var linha = new PainelRedondo { Location = new Point(0, yy), Size = new Size(944, 58), Raio = 18, NeonTopo = false, Sombra = false };
                         linha.Controls.Add(new Icone("gamepad", Cores.CorIcone("gamepad"), 32) { Location = new Point(14, 13) });
                         Novo_Label(linha, Novo_Truncar(jogo.Nome, 58), 58, 7, 520, 24, Cores.Texto, 11f, true);
                         Novo_Label(linha, "Steam - appid " + jogo.AppId, 58, 33, 300, 20, Cores.Muted, 8.5f);
@@ -1674,6 +1789,7 @@ namespace Impulso
                     lblQtd.Text = jogos.Count + " jogo(s) instalado(s)";
                     cardManual.Location = new Point(26, container.Location.Y + container.Height + 14);
                     espacador.Location = new Point(26, cardManual.Location.Y + cardManual.Height + 16);
+                    EscalarConteudo();
                 }
                 catch (Exception ex)
                 {
@@ -1697,25 +1813,11 @@ namespace Impulso
         // ---------- 6. Checkup ----------
         (int nominal, int configurada) Novo_RamVelocidades()
         {
-            int nominal = 0, configurada = 0;
-            try
-            {
-                using (var busca = new ManagementObjectSearcher(
-                    "SELECT Speed, ConfiguredClockSpeed FROM Win32_PhysicalMemory"))
-                {
-                    foreach (ManagementObject o in busca.Get())
-                    {
-                        try
-                        {
-                            if (o["Speed"] != null) nominal = Math.Max(nominal, Convert.ToInt32(o["Speed"]));
-                            if (o["ConfiguredClockSpeed"] != null)
-                                configurada = Math.Max(configurada, Convert.ToInt32(o["ConfiguredClockSpeed"]));
-                        }
-                        catch { }
-                    }
-                }
-            }
-            catch { }
+            // Mesmo leitor do Painel (WMI + SMBIOS bruto, v11.1).
+            var v = LerVelocidadesRam();
+            int nominal = Math.Max(v.nominal, hw.RamMHzNominal);
+            int configurada = v.atual > 0 ? v.atual : hw.RamMHz;
+            if (nominal > 0 && configurada > nominal) (nominal, configurada) = (configurada, nominal);
             return (nominal, configurada);
         }
         (string nome, string versao, DateTime? data) Novo_GpuDriver()
@@ -1768,9 +1870,9 @@ namespace Impulso
             var lblNota = Novo_Label(topo, "--/100", 700, 84, 230, 56, Cores.Muted, 28f, true);
             lblNota.TextAlign = ContentAlignment.MiddleRight;
 
-            var container = new Panel { Location = new Point(26, 278), Size = new Size(944, 60), BackColor = Cores.BG };
+            var container = new PainelSolido { Location = new Point(26, 278), Size = new Size(944, 60), BackColor = Cores.BG };
             p.Controls.Add(container);
-            var espacador = new Label { Text = "", Size = new Size(10, 10) };
+            var espacador = new Etiqueta { Text = "", Size = new Size(10, 10) };
             p.Controls.Add(espacador);
             Novo_Label(container, "Os resultados aparecem aqui, um por linha, com ícone de ok ou alerta e uma dica.",
                        10, 10, 850, 26, Cores.Muted, 10.5f);
@@ -1781,7 +1883,7 @@ namespace Impulso
                 int yy = 0;
                 foreach (var item in itens)
                 {
-                    var linha = new Panel { Location = new Point(0, yy), Size = new Size(944, 78), BackColor = Cores.Card };
+                    var linha = new PainelRedondo { Location = new Point(0, yy), Size = new Size(944, 78), Raio = 18, NeonTopo = false, Sombra = false };
                     string icone = item.Ok == true ? "escudo" : item.Ok == false ? "alerta" : "relogio";
                     Color corIcone = item.Ok == true ? Cores.Verde : item.Ok == false ? Cores.Amarelo : Cores.Muted;
                     linha.Controls.Add(new Icone(icone, corIcone, 34) { Location = new Point(14, 22) });
@@ -1797,6 +1899,7 @@ namespace Impulso
                 }
                 container.Height = yy + 6;
                 espacador.Location = new Point(26, 278 + container.Height + 16);
+                EscalarConteudo();
             }
 
             btnExecutar.Click += async (s2, e2) =>
@@ -1808,8 +1911,11 @@ namespace Impulso
                 void Add(string titulo, bool? ok, string resultado, string dica)
                 {
                     itens.Add(new Novo_ItemCheckup { Titulo = titulo, Ok = ok, Resultado = resultado, Dica = dica });
+                    Etapa("Check-up " + itens.Count + ": " + titulo + " — " + resultado);
                     Desenhar(itens);
                 }
+                IniciarOperacao("Check-up completo", cancelavel: false, abrirJa: true);
+                Etapa("▶ Check-up completo — cada verificação aparece aqui e na tela, uma de cada vez.");
                 try
                 {
                     lblStatus.Text = "Consultando segurança do Windows (Secure Boot, TPM, Defender, firewall, disco)...";
@@ -1980,16 +2086,22 @@ namespace Impulso
                     int oks = itens.Count(i => i.Ok == true);
                     int melhorar = itens.Count(i => i.Ok == false);
                     int nota = considerados > 0 ? (int)Math.Round(oks * 100.0 / considerados) : 0;
+                    // v12: guarda o resultado para o relatório PDF do cliente.
+                    ultimoCheckupItens = itens;
+                    ultimoCheckupNota = nota;
+                    ultimoCheckupQuando = DateTime.Now;
                     lblNota.Text = nota + "/100";
                     lblNota.ForeColor = nota >= 80 ? Cores.Verde : nota >= 50 ? Cores.Amarelo : Cores.Vermelho;
                     lblStatus.Text = "Check-up concluído: " + oks + " ok, " + melhorar + " para melhorar, " +
                                      (itens.Count - considerados) + " informativo(s) fora da nota.";
-                    Log("Check-up concluído: nota " + nota + "/100 (" + oks + " ok, " + melhorar + " para melhorar).");
+                    Etapa("✔ Check-up concluído: nota " + nota + "/100 (" + oks + " ok, " + melhorar + " para melhorar).");
+                    EncerrarOperacao("Check-up concluído: nota " + nota + "/100.");
                 }
                 catch (Exception ex)
                 {
                     lblStatus.Text = "Erro durante o check-up: " + ex.Message;
-                    Log("ERRO no check-up: " + ex.Message);
+                    Etapa("ERRO no check-up: " + ex.Message);
+                    EncerrarOperacao("Check-up interrompido por erro.");
                 }
                 btnExecutar.Enabled = true;
             };
@@ -2033,8 +2145,10 @@ namespace Impulso
                     Log("ERRO ao exportar perfil: " + ex.Message);
                 }
             };
-            Novo_Botao(cardPerfil, "Importar perfil", 248, 132, 220, 48, Cores.Card2).Click += (s2, e2) =>
+            var btnImportar = Novo_Botao(cardPerfil, "Importar perfil", 248, 132, 220, 48, Cores.Card2);
+            btnImportar.Click += async (s2, e2) =>
             {
+                if (!btnImportar.Enabled) return;
                 try
                 {
                     using (var dlg = new OpenFileDialog {
@@ -2050,53 +2164,73 @@ namespace Impulso
                             lblPerfil.Text = "Arquivo de perfil vazio ou inválido.";
                             return;
                         }
-                        int aplicados = 0, jaEstavam = 0, ignorados = 0;
-                        foreach (var a in Catalogo.Todos)
-                        {
-                            bool desejado;
-                            if (!mapa.TryGetValue(a.Nome, out desejado)) continue;
-                            if (a.Chave == null) { ignorados++; continue; }
-                            if (AjusteLigado(a) == desejado) { jaEstavam++; continue; }
-                            AplicarAjuste(a, desejado);
-                            aplicados++;
-                        }
-                        int desconhecidos = mapa.Keys.Count(nome => !Catalogo.Todos.Any(a => a.Nome == nome));
-                        lblPerfil.Text = "Perfil importado: " + aplicados + " ajuste(s) aplicado(s), " + jaEstavam +
-                                         " já estavam assim, " + ignorados + " por comando ignorado(s)" +
-                                         (desconhecidos > 0 ? ", " + desconhecidos + " nome(s) desconhecido(s)" : "") +
-                                         ". Feche e abra o app para os interruptores refletirem.";
-                        AtualizarTogglesAjustes();
-                        Log("Perfil importado de " + dlg.FileName + ": " + aplicados + " aplicado(s), " +
-                            jaEstavam + " já estavam, " + ignorados + " ignorado(s) (comando), " +
-                            desconhecidos + " desconhecido(s).");
+                        // v12: mesma lógica dos perfis nomeados (prévia +
+                        // confirmação + ponto de restauração + passo a passo).
+                        btnImportar.Enabled = false;
+                        await AplicarMapaPerfilAsync(mapa,
+                            "Importar perfil", "Importar este perfil",
+                            "Prévia da importação de perfil",
+                            "Antes de importar perfil " + ImpulsoInfo.VersaoCompleta,
+                            "Perfil importado", "Perfil importado com falhas",
+                            (aplicados, falhas) => aplicados + " aplicado(s), " + falhas +
+                                " falha(s), de " + Path.GetFileName(dlg.FileName) + ".",
+                            texto => lblPerfil.Text = texto);
+                        btnImportar.Enabled = true;
                     }
                 }
                 catch (Exception ex)
                 {
                     lblPerfil.Text = "Erro ao importar: " + ex.Message;
                     Log("ERRO ao importar perfil: " + ex.Message);
+                    LogArquivo.Registrar("Importar perfil", ex);
+                    btnImportar.Enabled = true;
                 }
             };
-            Novo_Botao(cardPerfil, "Desfazer tudo", 482, 132, 220, 48, Color.FromArgb(140, 40, 50)).Click += (s2, e2) =>
+            var btnDesfazerTudo = Novo_Botao(cardPerfil, "Desfazer tudo", 482, 132, 220, 48, Color.FromArgb(140, 40, 50));
+            btnDesfazerTudo.Click += async (s2, e2) =>
             {
+                if (!btnDesfazerTudo.Enabled) return;
                 var resp = MessageBox.Show(
-                    "Voltar TODOS os " + Catalogo.Todos.Count + " ajustes do catálogo para o valor padrão (desligado)?\n\n" +
-                    "Isso inclui ajustes por comando (ex.: plano de energia volta ao equilibrado, hibernação volta a ligar). " +
+                    "Desfazer TODOS os " + Catalogo.Todos.Count + " ajustes do catálogo?\n\n" +
+                    "Cada ajuste volta ao valor que tinha antes de o Impulso ligar (quando há registro " +
+                    "no Histórico); sem registro, volta ao valor padrão (desligado). " +
+                    "Isso inclui ajustes por comando (ex.: plano de energia, hibernação). " +
                     "Dica: exporte o perfil antes, para poder restaurar depois.",
                     "Desfazer tudo", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
                 if (resp != DialogResult.Yes) return;
+                btnDesfazerTudo.Enabled = false;
                 try
                 {
-                    foreach (var a in Catalogo.Todos) AplicarAjuste(a, false);
+                    int ok = 0, falhas = 0, idxDesf = 0;
+                    IniciarOperacao("Desfazer tudo", cancelavel: false, abrirJa: true);
+                    Etapa("▶ Desfazendo todos os " + Catalogo.Todos.Count + " ajustes, um de cada vez — acompanhe abaixo.");
+                    foreach (var a in Catalogo.Todos)
+                    {
+                        idxDesf++;
+                        lblPerfil.Text = "Desfazendo: " + a.Nome + "...";
+                        Etapa("Desfazendo " + idxDesf + " de " + Catalogo.Todos.Count + ": " + a.Nome + "...");
+                        if (await AplicarAjuste(a, false)) ok++;
+                        else falhas++;
+                    }
                     AtualizarTogglesAjustes();
-                    lblPerfil.Text = "Todos os ajustes voltaram ao padrão. Feche e abra o app para os interruptores refletirem.";
-                    Log("Desfazer tudo: " + Catalogo.Todos.Count + " ajustes voltaram ao valor padrão (desligado).");
+                    EncerrarOperacao("Desfazer tudo: " + ok + " desfeito(s), " + falhas + " falha(s).");
+                    Etapa("✔ Desfazer tudo concluído: " + ok + " de " + Catalogo.Todos.Count + " ajuste(s) desfeito(s), " + falhas + " falha(s).");
+                    lblPerfil.Text = "Desfazer tudo: " + ok + " ajuste(s) desfeito(s)" +
+                                     (falhas > 0 ? ", " + falhas + " FALHOU/FALHARAM (veja o log)" : "") + ".";
+                    Log("Desfazer tudo: " + ok + " de " + Catalogo.Todos.Count + " ajuste(s) desfeito(s)" +
+                        (falhas > 0 ? ", " + falhas + " falha(s)." : "."));
+                    RegistrarHistorico("Perfil",
+                        falhas == 0 ? "Desfazer tudo concluído" : "Desfazer tudo com falhas",
+                        ok + " de " + Catalogo.Todos.Count + " ajuste(s) desfeito(s).",
+                        sucesso: falhas == 0);
                 }
                 catch (Exception ex)
                 {
                     lblPerfil.Text = "Erro ao desfazer: " + ex.Message;
                     Log("ERRO no desfazer tudo: " + ex.Message);
+                    LogArquivo.Registrar("Desfazer tudo", ex);
                 }
+                btnDesfazerTudo.Enabled = true;
             };
             y += 232 + 14;
 
@@ -2130,54 +2264,105 @@ namespace Impulso
                     lblDnsAtual.Text = "DNS atual: erro ao consultar (" + ex.Message + ").";
                 }
             }
-            async Task AplicarDns(string nome, string[] servidores)
+            // Le adaptador + DNS atuais (o mesmo adaptador que o script altera).
+            async Task<(string adaptador, string servidores)?> LerDnsAtual()
             {
+                // NameServer vazio no registro da interface = DNS automatico (DHCP),
+                // mesmo o Windows mostrando o servidor do roteador.
+                string saida = await Novo_PS_Saida(
+                    "$a=Get-NetAdapter -Physical | Where-Object Status -eq 'Up' | Select-Object -First 1; " +
+                    "if ($a) { $g=$a.InterfaceGuid; " +
+                    "$ns4=(Get-ItemProperty -Path \"HKLM:\\SYSTEM\\CurrentControlSet\\Services\\Tcpip\\Parameters\\Interfaces\\$g\" -Name NameServer -ErrorAction SilentlyContinue).NameServer; " +
+                    "$ns6=(Get-ItemProperty -Path \"HKLM:\\SYSTEM\\CurrentControlSet\\Services\\Tcpip6\\Parameters\\Interfaces\\$g\" -Name NameServer -ErrorAction SilentlyContinue).NameServer; " +
+                    "if (-not $ns4 -and -not $ns6) { $a.Name + '|' } " +
+                    "else { $d=Get-DnsClientServerAddress -InterfaceIndex $a.ifIndex; " +
+                    "$s=($d | ForEach-Object { $_.ServerAddresses }) -join ','; $a.Name + '|' + $s } }", 30000);
+                var partes = saida.Trim().Split(new[] { '|' }, 2);
+                if (partes.Length != 2 || partes[0].Trim() == "") return null;
+                return (partes[0].Trim(), partes[1].Trim());
+            }
+            async Task<bool> AplicarDns(string nome, string[] servidores)
+            {
+                // Antes da primeira troca, salva o DNS que estava (p/ restaurar depois).
+                if (servidores != null && !config.DnsAnteriorSalvo)
+                {
+                    var atual = await LerDnsAtual();
+                    if (atual.HasValue)
+                    {
+                        config.DnsAnteriorSalvo = true;
+                        config.DnsAnteriorAdaptador = atual.Value.adaptador;
+                        config.DnsAnterior = atual.Value.servidores;
+                        DadosApp.SalvarConfig(config);
+                        Log("DNS anterior salvo (" + atual.Value.adaptador + ": " +
+                            (atual.Value.servidores == "" ? "automático/DHCP" : atual.Value.servidores) +
+                            "). O botão Automático restaura esse valor.");
+                    }
+                }
+                // "Automatico" com anterior salvo restaura o anterior, nao so o DHCP.
+                string[] efetivos = servidores;
+                string nomeEfetivo = nome;
+                if (servidores == null && config.DnsAnteriorSalvo && config.DnsAnterior != "")
+                {
+                    efetivos = config.DnsAnterior.Split(',');
+                    nomeEfetivo = "anterior (" + config.DnsAnterior + ")";
+                }
                 string script;
-                if (servidores == null)
+                if (efetivos == null)
                 {
                     script = "$a=Get-NetAdapter -Physical | Where-Object Status -eq 'Up' | Select-Object -First 1; " +
-                             "if (-not $a) { 'Nenhum adaptador físico ativo encontrado.' } " +
-                             "else { Set-DnsClientServerAddress -InterfaceIndex $a.ifIndex -ResetServerAddresses; " +
-                             "'DNS automático (DHCP) no adaptador ' + $a.Name }";
+                             "if (-not $a) { throw 'Nenhum adaptador físico ativo encontrado.' } " +
+                             "Set-DnsClientServerAddress -InterfaceIndex $a.ifIndex -ResetServerAddresses; " +
+                             "'DNS automático (DHCP) no adaptador ' + $a.Name";
                 }
                 else
                 {
                     script = "$a=Get-NetAdapter -Physical | Where-Object Status -eq 'Up' | Select-Object -First 1; " +
-                             "if (-not $a) { 'Nenhum adaptador físico ativo encontrado.' } " +
-                             "else { Set-DnsClientServerAddress -InterfaceIndex $a.ifIndex -ServerAddresses ('" +
-                             string.Join("','", servidores) + "'); " +
-                             "'DNS " + nome + " aplicado no adaptador ' + $a.Name }";
+                             "if (-not $a) { throw 'Nenhum adaptador físico ativo encontrado.' } " +
+                             "Set-DnsClientServerAddress -InterfaceIndex $a.ifIndex -ServerAddresses ('" +
+                             string.Join("','", efetivos) + "'); " +
+                             "'DNS " + nomeEfetivo + " aplicado no adaptador ' + $a.Name";
                 }
-                await RodarPS("DNS " + nome, script);
+                bool ok = await RodarPS("DNS " + nome, script);
+                RegistrarHistorico("DNS",
+                    ok ? "DNS " + nomeEfetivo + " aplicado" : "DNS " + nome + " FALHOU",
+                    ok ? "Servidores: " + (efetivos == null ? "automático (DHCP)" : string.Join(", ", efetivos))
+                       : "Veja o log.",
+                    sucesso: ok);
+                if (ok && servidores == null)
+                {
+                    // Restaurou: limpa o salvo p/ a proxima troca capturar o atual.
+                    config.DnsAnteriorSalvo = false;
+                    config.DnsAnterior = "";
+                    config.DnsAnteriorAdaptador = "";
+                    DadosApp.SalvarConfig(config);
+                }
                 await Task.Delay(600);
                 AtualizarDns();
+                return ok;
             }
             var btnAdGuard = Novo_Botao(cardDns, "AdGuard (sem anúncios)", 14, 148, 262, 46, Cores.Roxo);
-            btnAdGuard.Click += async (s2, e2) =>
-            {
-                btnAdGuard.Enabled = false;
-                await AplicarDns("AdGuard", new[] { "94.140.14.14", "94.140.15.15", "2a10:50c0::ad1:ff", "2a10:50c0::ad2:ff" });
-                btnAdGuard.Enabled = true;
-            };
             Novo_Label(cardDns, "94.140.14.14 / 94.140.15.15 (+ IPv6)", 14, 198, 262, 20, Cores.Muted, 8.5f);
             var btnCloudflare = Novo_Botao(cardDns, "Cloudflare (rápido)", 290, 148, 262, 46, Cores.Card2);
-            btnCloudflare.Click += async (s2, e2) =>
-            {
-                btnCloudflare.Enabled = false;
-                await AplicarDns("Cloudflare", new[] { "1.1.1.1", "1.0.0.1", "2606:4700:4700::1111", "2606:4700:4700::1001" });
-                btnCloudflare.Enabled = true;
-            };
             Novo_Label(cardDns, "1.1.1.1 / 1.0.0.1 (+ IPv6)", 290, 198, 262, 20, Cores.Muted, 8.5f);
             var btnAuto = Novo_Botao(cardDns, "Automático (DHCP)", 566, 148, 220, 46, Cores.Card2);
-            btnAuto.Click += async (s2, e2) =>
+            async Task ClicarDns(string nome, string[] servidores)
             {
-                btnAuto.Enabled = false;
-                await AplicarDns("Automático", null);
-                btnAuto.Enabled = true;
-            };
+                btnAdGuard.Enabled = btnCloudflare.Enabled = btnAuto.Enabled = false;
+                try { await AplicarDns(nome, servidores); }
+                finally
+                {
+                    if (!btnAdGuard.IsDisposed)
+                        btnAdGuard.Enabled = btnCloudflare.Enabled = btnAuto.Enabled = true;
+                }
+            }
+            btnAdGuard.Click += async (s2, e2) =>
+                await ClicarDns("AdGuard", new[] { "94.140.14.14", "94.140.15.15", "2a10:50c0::ad1:ff", "2a10:50c0::ad2:ff" });
+            btnCloudflare.Click += async (s2, e2) =>
+                await ClicarDns("Cloudflare", new[] { "1.1.1.1", "1.0.0.1", "2606:4700:4700::1111", "2606:4700:4700::1001" });
+            btnAuto.Click += async (s2, e2) => await ClicarDns("Automático", null);
             Novo_Label(cardDns, "Volta ao DNS do roteador/provedor", 566, 198, 260, 20, Cores.Muted, 8.5f);
             Novo_Botao(cardDns, "Atualizar", 800, 148, 130, 46, Cores.Card2).Click += (s2, e2) => AtualizarDns();
-            Novo_Label(cardDns, "Depois de trocar, sites podem levar alguns segundos para responder no novo DNS. Para voltar atras, clique em Automático.",
+            Novo_Label(cardDns, "Depois de trocar, sites podem levar alguns segundos para responder no novo DNS. O DNS que estava antes fica salvo: clique em Automático para restaurá-lo.",
                        14, 248, 916, 24, Cores.Muted, 9f);
             AtualizarDns();
             y += 292 + 14;

@@ -1,9 +1,10 @@
 # Capturas de tela
 
-As imagens que aparecem no [README principal](../../README.md) ficam nesta pasta. São prints da v10 rodando no meu PC.
+As imagens que aparecem no [README principal](../../README.md) ficam nesta pasta. São prints rodando no meu PC. O `painel.png` e o `instalar-apps.png` são da v11.2/v11.3 (recortei só a janela do app); as telas continuam as mesmas na v12, só ganhou itens novos no menu. As outras são da v10.
 
 | Arquivo | Tela |
 | --- | --- |
+| `painel.png` | Painel — saúde do PC, RAM ao vivo e hardware detectado |
 | `meu-pc.png` | Meu PC — hardware detectado |
 | `windows.png` | Ajustes do Windows, com explicação, aviso e recomendação |
 | `instalar-apps.png` | Instalar Apps — catálogo por categoria |

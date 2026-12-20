@@ -23,6 +23,17 @@ namespace Impulso
         public int Altura { get; set; }
         public bool Maximizado { get; set; }
         public string PerfilCor { get; set; } = "";
+        // DNS que estava antes do Impulso trocar (p/ restaurar no "Automatico").
+        // DnsAnterior vazio com DnsAnteriorSalvo = era automatico (DHCP).
+        public bool DnsAnteriorSalvo { get; set; }
+        public string DnsAnterior { get; set; } = "";
+        public string DnsAnteriorAdaptador { get; set; } = "";
+        // v11.4: checar versao nova no GitHub ao abrir (padrao ligado;
+        // config antiga sem o campo tambem nasce ligada).
+        public bool VerificarAtualizacoes { get; set; } = true;
+        // v12: fechar a janela minimiza para a bandeja (padrao DESLIGADO;
+        // config antiga sem o campo tambem nasce desligada).
+        public bool FecharParaBandeja { get; set; }
     }
 
     public class EntradaHistorico
@@ -34,6 +45,12 @@ namespace Impulso
         public string Detalhe { get; set; } = "";
         public string? AjusteNome { get; set; }
         public bool? Ligado { get; set; }
+        // v10.1: resultado real e valor anterior do registro (null em entradas
+        // antigas = comportamento antigo, desfazer volta ao padrao do catalogo).
+        public bool? Sucesso { get; set; }
+        public bool? ValorAnteriorExistia { get; set; }
+        public string? ValorAnterior { get; set; }
+        public string? TipoValorAnterior { get; set; }
     }
 
     static class DadosApp
@@ -102,7 +119,9 @@ namespace Impulso
             catch { }
         }
         public static void Registrar(string tipo, string titulo, string detalhe,
-                                     string? ajusteNome = null, bool? ligado = null)
+                                     string? ajusteNome = null, bool? ligado = null,
+                                     bool? sucesso = null, bool? valorAnteriorExistia = null,
+                                     string? valorAnterior = null, string? tipoValorAnterior = null)
         {
             lock (trava)
             {
@@ -110,7 +129,9 @@ namespace Impulso
                 lista.Add(new EntradaHistorico {
                     DataHora = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"),
                     Tipo = tipo, Titulo = titulo, Detalhe = detalhe,
-                    AjusteNome = ajusteNome, Ligado = ligado
+                    AjusteNome = ajusteNome, Ligado = ligado, Sucesso = sucesso,
+                    ValorAnteriorExistia = valorAnteriorExistia,
+                    ValorAnterior = valorAnterior, TipoValorAnterior = tipoValorAnterior
                 });
                 if (lista.Count > 1000) lista.RemoveRange(0, lista.Count - 1000);
                 Salvar();
@@ -136,32 +157,82 @@ namespace Impulso
         bool boostRodando = false;
 
         // ---------- Layout responsivo ----------
+        // v11.3: tela cheia/maximizado acompanha. O conteudo (desenhado para
+        // 1000px) escala para cima ate 1,48x e fica centralizado numa coluna
+        // de no maximo 1480px, em vez de preso no canto esquerdo com metade
+        // da tela vazia (print do Gabriel em 2560x1440). Sidebar alarga em
+        // tela grande e o rodape fica sempre visivel abaixo do menu.
         void AjustarLayoutResponsivo()
         {
             try
             {
                 int w = ClientSize.Width, h = ClientSize.Height;
                 if (w < 400 || h < 300) return;
-                if (sidePanel != null) sidePanel.Height = h;
-                if (faixaPanel != null) faixaPanel.Height = h;
-                if (menuContainer != null) menuContainer.Height = Math.Max(80, h - 90 - 62);
-                if (rodapeLabel != null) rodapeLabel.Top = h - 52;
-                int logH = logAberto ? 142 : 0;
+                int larguraSide = w >= 1900 ? 264 : w >= 1500 ? 240 : 220;
+                if (sidePanel != null)
+                {
+                    sidePanel.Height = h;
+                    sidePanel.Width = larguraSide;
+                    foreach (Control c in sidePanel.Controls)
+                        if (c is Icone) c.Left = larguraSide - 58;
+                }
+                if (faixaPanel != null) { faixaPanel.Height = h; faixaPanel.Left = larguraSide; }
+                if (menuContainer != null)
+                {
+                    menuContainer.Width = larguraSide;
+                    menuContainer.Height = Math.Max(80, h - 90 - 76);
+                }
+                foreach (var item in botoesMenu.Values)
+                    item.Width = larguraSide - 32;
+                if (rodapeLabel != null)
+                {
+                    rodapeLabel.Top = h - 56;
+                    rodapeLabel.Width = larguraSide - 32;
+                    rodapeLabel.Height = 44;
+                }
+                if (indicadorRolagemMenu != null)
+                {
+                    indicadorRolagemMenu.Top = h - 80;
+                    indicadorRolagemMenu.Width = larguraSide - 32;
+                    AtualizarIndicadorMenu();
+                }
+                int logH = logAberto ? 170 : 0;
                 int barraTop = h - logH - (logAberto ? 12 : 0) - 30 - 8;
-                conteudo.Size = new Size(Math.Max(300, w - 220), Math.Max(200, barraTop - 6));
+                int disponivel = Math.Max(300, w - larguraSide - 2);
+                int larguraConteudo = Math.Min(disponivel, 1480);
+                int esquerdaConteudo = larguraSide + 2 + (disponivel - larguraConteudo) / 2;
+                conteudo.Location = new Point(esquerdaConteudo, 0);
+                conteudo.Size = new Size(larguraConteudo, Math.Max(200, barraTop - 6));
                 foreach (var p in paineis.Values)
                 {
                     p.Size = conteudo.Size;
+                    try { p.HorizontalScroll.Enabled = false; p.HorizontalScroll.Visible = false; } catch { }
                     foreach (Control c in p.Controls)
                         if ((c.Tag as string) == "cabecalho") c.Width = Math.Max(300, conteudo.Width);
                 }
-                int larguraLog = Math.Max(300, w - 244 - 24);
-                barraLog.Location = new Point(244, barraTop);
+                int larguraLog = Math.Max(300, larguraConteudo - 48);
+                barraLog.Location = new Point(esquerdaConteudo + 24, barraTop);
                 barraLog.Width = larguraLog;
                 btnLog.Left = larguraLog - btnLog.Width;
-                logWrap.Location = new Point(244, barraTop + 36);
-                logWrap.Size = new Size(larguraLog, 142);
-                log.Size = new Size(larguraLog - 36, 112);
+                logWrap.Location = new Point(esquerdaConteudo + 24, barraTop + 36);
+                logWrap.Size = new Size(larguraLog, 170);
+                log.Size = new Size(larguraLog - 36, 140);
+                PosicionarControlesOperacao();
+                EscalarConteudo(); // fluido para baixo (sem corte) e para cima (tela cheia)
+                EscurecerRolagens(this);
+            }
+            catch { }
+        }
+        void AtualizarIndicadorMenu()
+        {
+            if (indicadorRolagemMenu == null || menuContainer == null) return;
+            try
+            {
+                int conteudoMenu = menuContainer.DisplayRectangle.Height;
+                int visivel = menuContainer.ClientSize.Height;
+                int rolado = -menuContainer.AutoScrollPosition.Y;
+                bool temMais = conteudoMenu > visivel + 4 && rolado < conteudoMenu - visivel - 4;
+                indicadorRolagemMenu.Visible = temMais;
             }
             catch { }
         }
@@ -190,9 +261,12 @@ namespace Impulso
             return sb.ToString();
         }
         void RegistrarHistorico(string tipo, string titulo, string detalhe,
-                                string? ajusteNome = null, bool? ligado = null)
+                                string? ajusteNome = null, bool? ligado = null,
+                                bool? sucesso = null, bool? valorAnteriorExistia = null,
+                                string? valorAnterior = null, string? tipoValorAnterior = null)
         {
-            Historico.Registrar(tipo, titulo, detalhe, ajusteNome, ligado);
+            Historico.Registrar(tipo, titulo, detalhe, ajusteNome, ligado, sucesso,
+                                valorAnteriorExistia, valorAnterior, tipoValorAnterior);
             try { if (paineis.TryGetValue("Histórico", out var p) && p.Visible) atualizarHistorico?.Invoke(); }
             catch { }
         }
@@ -212,7 +286,7 @@ namespace Impulso
                 StartPosition = FormStartPosition.CenterParent, AutoScaleMode = AutoScaleMode.Dpi
             };
             try { f.Icon = Icon; } catch { }
-            f.Controls.Add(new Label {
+            f.Controls.Add(new Etiqueta {
                 Text = titulo, Font = new Font("Segoe UI", 17, FontStyle.Bold), ForeColor = Cores.Accent,
                 Location = new Point(24, 16), AutoSize = true
             });
@@ -221,7 +295,7 @@ namespace Impulso
         BotaoRedondo BotaoDialogo(Control pai, string texto, int x, int y, int w, int h, Color fundo)
         {
             var b = new BotaoRedondo {
-                Text = texto, Location = new Point(x, y), Size = new Size(w, h), Raio = 11,
+                Text = texto, Location = new Point(x, y), Size = new Size(w, h), Raio = 16,
                 BackColor = fundo, ForeColor = Cores.Texto, Font = new Font("Segoe UI", 10.5f, FontStyle.Bold)
             };
             b.FlatAppearance.MouseOverBackColor = Cores.Accent;
@@ -230,7 +304,7 @@ namespace Impulso
         }
         Label TextoDialogo(Control pai, string texto, int x, int y, int w, int h, float tamanho = 10.5f, Color? cor = null)
         {
-            var l = new Label {
+            var l = new Etiqueta {
                 Text = texto, Location = new Point(x, y), Size = new Size(w, h),
                 ForeColor = cor ?? Cores.Texto, Font = new Font("Segoe UI", tamanho)
             };
@@ -261,16 +335,21 @@ namespace Impulso
                 {
                     btnRestauracao.Enabled = false;
                     btnRestauracao.Text = "Criando ponto...";
-                    await RodarPS("Ponto de restauração",
-                        "Enable-ComputerRestore -Drive 'C:\\'; Checkpoint-Computer -Description 'Impulso v10' -RestorePointType MODIFY_SETTINGS; 'Ponto criado.'");
-                    RegistrarHistorico("Sistema", "Ponto de restauração criado", "Criado a partir da tela de boas-vindas.");
-                    btnRestauracao.Text = "Ponto criado (ver log)";
+                    bool okPonto = await RodarPS("Ponto de restauração",
+                        "Enable-ComputerRestore -Drive 'C:\\'; Checkpoint-Computer -Description 'Impulso " + ImpulsoInfo.VersaoCompleta + "' -RestorePointType MODIFY_SETTINGS; 'Ponto criado.'");
+                    RegistrarHistorico("Sistema",
+                        okPonto ? "Ponto de restauração criado" : "Ponto de restauração FALHOU",
+                        okPonto ? "Criado a partir da tela de boas-vindas."
+                                : "Não foi criado (veja o log; o Windows limita a 1 ponto a cada 24h).",
+                        sucesso: okPonto);
+                    btnRestauracao.Text = okPonto ? "Ponto criado (ver log)" : "Falhou - tentar de novo";
+                    btnRestauracao.Enabled = !okPonto;
                 };
                 var btnRecomendados = BotaoDialogo(f, "Aplicar recomendados", 336, 408, 300, 48, Cores.Roxo);
                 btnRecomendados.Click += (s, e) => { querRecomendados = true; f.Close(); };
                 var btnComecar = BotaoDialogo(f, "Começar agora", 336, 470, 300, 48, Cores.Card2);
                 btnComecar.Click += (s, e) => f.Close();
-                TextoDialogo(f, "Você pode rever esta tela depois em Ferramentas. Versão v10.0.",
+                TextoDialogo(f, "Você pode rever esta tela depois em Ferramentas. Versão " + ImpulsoInfo.VersaoCompleta + ".",
                     24, 486, 300, 40, 9f, Cores.Muted);
                 f.ShowDialog(this);
             }
@@ -302,10 +381,11 @@ namespace Impulso
                         "• [" + a.Categoria + "] " + a.Nome + (a.Chave == null ? "  (por comando)" : "")))
                 };
                 f.Controls.Add(lista);
-                var chkRestauracao = new CheckBox {
+                var chkRestauracao = new CaixaMarcacao {
                     Text = "Criar ponto de restauração antes (recomendado)",
                     Location = new Point(24, 474), Size = new Size(520, 28), Checked = true,
-                    ForeColor = Cores.Texto, Font = new Font("Segoe UI", 10.5f), Cursor = Cursors.Hand
+                    ForeColor = Cores.Texto, Font = new Font("Segoe UI", 10.5f),
+                    BackColor = Cores.BG
                 };
                 f.Controls.Add(chkRestauracao);
                 var lblStatus = TextoDialogo(f, "", 24, 506, 652, 30, 10f, Cores.Accent);
@@ -320,30 +400,39 @@ namespace Impulso
                     btnAplicar.Enabled = false;
                     btnCancelar.Enabled = false;
                     chkRestauracao.Enabled = false;
+                    bool pontoOk = true;
                     if (chkRestauracao.Checked)
                     {
                         lblStatus.Text = "Criando ponto de restauração...";
-                        await RodarPS("Ponto de restauração",
-                            "Enable-ComputerRestore -Drive 'C:\\'; Checkpoint-Computer -Description 'Antes dos recomendados v10' -RestorePointType MODIFY_SETTINGS; 'Ponto criado.'");
+                        pontoOk = await RodarPS("Ponto de restauração",
+                            "Enable-ComputerRestore -Drive 'C:\\'; Checkpoint-Computer -Description 'Antes dos recomendados " + ImpulsoInfo.VersaoCompleta + "' -RestorePointType MODIFY_SETTINGS; 'Ponto criado.'");
                     }
-                    int aplicados = 0, porComando = 0;
+                    int aplicados = 0, falhas = 0;
+                    IniciarOperacao("Aplicar recomendados", cancelavel: false, abrirJa: true);
                     for (int i = 0; i < pendentes.Count; i++)
                     {
                         lblStatus.Text = "Aplicando " + (i + 1) + " de " + pendentes.Count + ": " + pendentes[i].Nome;
-                        AplicarAjuste(pendentes[i], true);
-                        if (pendentes[i].Chave == null) porComando++;
-                        else if (AjusteLigado(pendentes[i])) aplicados++;
-                        await Task.Delay(15);
+                        Etapa("Recomendados " + (i + 1) + " de " + pendentes.Count + ": " + pendentes[i].Nome + "...");
+                        if (await AplicarAjuste(pendentes[i], true)) aplicados++;
+                        else falhas++;
                     }
                     AtualizarTogglesAjustes();
-                    string resumo = "Resumo: " + aplicados + " ajuste(s) de registro aplicado(s)" +
-                        (porComando > 0 ? ", " + porComando + " por comando (rodando — veja o log)" : "") +
-                        ", de " + pendentes.Count + " pendente(s). " + jaAtivos + " já estavam ativos. " +
+                    string resumo = "Resumo: " + aplicados + " de " + pendentes.Count +
+                        " ajuste(s) aplicado(s) com sucesso" +
+                        (falhas > 0 ? ", " + falhas + " FALHOU/FALHARAM (veja o log e o Histórico)" : "") +
+                        ". " + jaAtivos + " já estavam ativos. " +
+                        (chkRestauracao.Checked
+                            ? (pontoOk ? "Ponto de restauração criado antes. "
+                                       : "ATENÇÃO: o ponto de restauração NÃO foi criado (veja o log). ")
+                            : "") +
                         "Para desfazer qualquer um, use o interruptor dele ou a tela Histórico.";
                     lista.Text = resumo + "\r\n\r\n" + lista.Text;
-                    lblStatus.Text = "Concluído.";
-                    Log("Recomendados: " + resumo);
-                    RegistrarHistorico("Recomendados", "Aplicar recomendados concluído", resumo);
+                    lblStatus.Text = falhas == 0 ? "Concluído." : "Concluído com falhas (veja o resumo).";
+                    EncerrarOperacao("Recomendados: " + aplicados + " aplicado(s), " + falhas + " falha(s).");
+                    Etapa("✔ Recomendados: " + resumo);
+                    RegistrarHistorico("Recomendados",
+                        falhas == 0 ? "Aplicar recomendados concluído" : "Aplicar recomendados com falhas",
+                        resumo, sucesso: falhas == 0);
                     recomendadosConcluido = true;
                     btnAplicar.Text = "Fechar";
                     btnAplicar.Enabled = true;
@@ -368,20 +457,41 @@ namespace Impulso
                 return (nome, desc, async () =>
                 {
                     long antes = await Task.Run(() => Novo_TamanhoCat(cat));
-                    if (pararUpdate) await Novo_RodarProcesso("net", "stop wuauserv", 60000);
-                    long liberado = await Task.Run(() => Novo_LimparCat(cat));
-                    if (pararUpdate) await Novo_RodarProcesso("net", "start wuauserv", 60000);
-                    totalLiberado += liberado;
-                    return Novo_FormatarBytes(liberado) + " liberados (havia " + Novo_FormatarBytes(antes) + ")";
+                    bool parouUpdate = false;
+                    try
+                    {
+                        if (pararUpdate)
+                        {
+                            var rStop = await Novo_RodarProcesso("net", "stop wuauserv", 60000);
+                            parouUpdate = rStop.codigo == 0 || rStop.timeout;
+                            if (rStop.codigo != 0)
+                                Log("Boost: não foi possível parar o wuauserv (código " + rStop.codigo +
+                                    "); limpando o que der e religando no final se ele parou.");
+                        }
+                        long liberado = await Task.Run(() => Novo_LimparCat(cat));
+                        totalLiberado += liberado;
+                        return Novo_FormatarBytes(liberado) + " liberados (havia " + Novo_FormatarBytes(antes) + ")";
+                    }
+                    finally
+                    {
+                        // Religa o Windows Update mesmo se a limpeza falhar no meio.
+                        if (pararUpdate && parouUpdate)
+                        {
+                            var rStart = await Novo_RodarProcesso("net", "start wuauserv", 60000);
+                            if (rStart.codigo != 0)
+                                Log("ATENÇÃO: não foi possível religar o wuauserv (código " + rStart.codigo +
+                                    "). Ele volta sozinho ao reiniciar, ou rode 'net start wuauserv' como administrador.");
+                        }
+                    }
                 });
             }
 
             var etapas = new List<(string nome, string desc, Func<Task<string>> executar)>
             {
                 EtapaLimpeza("Temporários do usuário", "Arquivos temporários dos programas (%TEMP%).",
-                    new Novo_CatLimpeza { Pastas = new[] { Path.GetTempPath() } }),
+                    new Novo_CatLimpeza { Pastas = new[] { Path.GetTempPath() }, SomenteAntigos24h = true }),
                 EtapaLimpeza("Temporários do Windows", "Pasta Temp do sistema.",
-                    new Novo_CatLimpeza { Pastas = new[] { Path.Combine(windows, "Temp") } }),
+                    new Novo_CatLimpeza { Pastas = new[] { Path.Combine(windows, "Temp") }, SomenteAntigos24h = true }),
                 EtapaLimpeza("Cache do Windows Update", "Instaladores de atualizações já baixados (serviço parado e religado).",
                     new Novo_CatLimpeza { Pastas = new[] { Path.Combine(windows, "SoftwareDistribution", "Download") } }, true),
                 EtapaLimpeza("Relatórios de erro", "Relatórios de travamento (WER) guardados pelo Windows.",
@@ -429,8 +539,8 @@ namespace Impulso
                     y += 42;
                 }
                 // barra de progresso desenhada
-                var barraFundo = new Panel { Location = new Point(24, y + 8), Size = new Size(652, 16), BackColor = Cores.Card2 };
-                var barraCheia = new Panel { Location = new Point(0, 0), Size = new Size(0, 16), BackColor = Cores.Accent };
+                var barraFundo = new PainelSolido { Location = new Point(24, y + 8), Size = new Size(652, 16), BackColor = Cores.Card2 };
+                var barraCheia = new PainelSolido { Location = new Point(0, 0), Size = new Size(0, 16), BackColor = Cores.Accent };
                 barraFundo.Controls.Add(barraCheia);
                 f.Controls.Add(barraFundo);
                 var lblRelatorio = TextoDialogo(f, "", 24, y + 36, 652, 66, 10.5f, Cores.Accent);
@@ -448,7 +558,7 @@ namespace Impulso
                     btnCancelar.Enabled = false;
                     var cronometro = Stopwatch.StartNew();
                     var resultados = new List<string>();
-                    Log("=== BOOST TOTAL (v10) ===");
+                    Log("=== BOOST TOTAL (" + ImpulsoInfo.VersaoCompleta + ") ===");
                     for (int i = 0; i < etapas.Count; i++)
                     {
                         rotulos[i].ForeColor = Cores.Amarelo;
@@ -457,10 +567,10 @@ namespace Impulso
                         try { resultado = await etapas[i].executar(); }
                         catch (Exception ex) { resultado = "erro: " + ex.Message; }
                         resultados.Add(etapas[i].nome + ": " + resultado);
-                        rotulos[i].ForeColor = Cores.Verde;
+                        rotulos[i].ForeColor = resultado.StartsWith("erro:") ? Cores.Vermelho : Cores.Verde;
                         rotulos[i].Text = "●  " + etapas[i].nome + " — " + resultado;
                         barraCheia.Width = (int)(652.0 * (i + 1) / etapas.Count);
-                        Log("Boost - " + etapas[i].nome + ": " + resultado);
+                        Etapa("Boost " + (i + 1) + " de " + etapas.Count + " — " + etapas[i].nome + ": " + resultado);
                     }
                     cronometro.Stop();
                     string relatorio = "Relatório: " + Novo_FormatarBytes(totalLiberado) +
@@ -468,8 +578,11 @@ namespace Impulso
                         " s. " + detalheRam + " A Lixeira não foi tocada.";
                     lblRelatorio.Text = relatorio;
                     Log("=== BOOST CONCLUÍDO === " + relatorio);
-                    RegistrarHistorico("Boost", "Boost total concluído",
-                        relatorio + " Etapas: " + string.Join("; ", resultados));
+                    bool boostOk = !resultados.Any(r => r.Contains(": erro:"));
+                    RegistrarHistorico("Boost",
+                        boostOk ? "Boost total concluído" : "Boost total com falhas",
+                        relatorio + " Etapas: " + string.Join("; ", resultados),
+                        sucesso: boostOk);
                     AtualizarTelemetria();
                     boostRodando = false;
                     boostConcluido = true;
@@ -510,9 +623,9 @@ namespace Impulso
                 atualizarHistorico?.Invoke();
                 Log("Histórico limpo.");
             };
-            var container = new Panel { Location = new Point(26, 218), Size = new Size(944, 100), BackColor = Cores.BG };
+            var container = new PainelSolido { Location = new Point(26, 218), Size = new Size(944, 100), BackColor = Cores.BG };
             p.Controls.Add(container);
-            var espacador = new Label { Text = "", Size = new Size(10, 10) };
+            var espacador = new Etiqueta { Text = "", Size = new Size(10, 10) };
             p.Controls.Add(espacador);
 
             atualizarHistorico = () =>
@@ -536,7 +649,7 @@ namespace Impulso
                     Novo_Label(card, quando + "  •  " + entrada.Tipo.ToUpper(), 16, 8, 700, 20, Cores.Accent, 8.5f, true);
                     Novo_Label(card, entrada.Titulo, 16, 28, 700, 22, Cores.Texto, 11f, true);
                     Novo_Label(card, Novo_Truncar(entrada.Detalhe, 130), 16, 50, 700, 20, Cores.Muted, 8.5f);
-                    if (entrada.AjusteNome != null && entrada.Ligado.HasValue)
+                    if (entrada.AjusteNome != null && entrada.Ligado.HasValue && entrada.Sucesso != false)
                     {
                         var ajuste = Catalogo.Todos.FirstOrDefault(a => a.Nome == entrada.AjusteNome);
                         if (ajuste != null)
@@ -544,9 +657,10 @@ namespace Impulso
                             bool alvo = !entrada.Ligado.Value;
                             var btn = Novo_Botao(card, alvo ? "Reaplicar" : "Desfazer", 796, 20, 132, 38, Cores.Card2);
                             var ajusteLocal = ajuste;
-                            btn.Click += (s2, e2) =>
+                            btn.Click += async (s2, e2) =>
                             {
-                                AplicarAjuste(ajusteLocal, alvo);
+                                btn.Enabled = false;
+                                await AplicarAjuste(ajusteLocal, alvo);
                                 AtualizarTogglesAjustes();
                                 atualizarHistorico?.Invoke();
                             };
@@ -556,6 +670,7 @@ namespace Impulso
                 }
                 container.Height = yy + 6;
                 espacador.Location = new Point(26, 218 + container.Height + 16);
+                EscalarConteudo();
             };
             btnAtualizar.Click += (s, e) => atualizarHistorico?.Invoke();
             atualizarHistorico();
@@ -699,7 +814,7 @@ namespace Impulso
             var teste = CardBase(p, 26, 490, 944, 120);
             Novo_Label(teste, "Confira aqui: as cores devem ficar separadas, sem virar um bloco só; o cinza escuro deve dar para distinguir do preto.",
                 14, 10, 916, 24, Cores.Muted, 9.5f);
-            var faixaTeste = new Panel { Location = new Point(14, 42), Size = new Size(916, 62), BackColor = Cores.Card };
+            var faixaTeste = new PainelSolido { Location = new Point(14, 42), Size = new Size(916, 62), BackColor = Cores.Card };
             faixaTeste.Paint += (s, e) =>
             {
                 var g = e.Graphics;
@@ -764,7 +879,7 @@ namespace Impulso
                 .Click += (s, e) => Mostrar("Histórico");
             Novo_Botao(card, "Cores da tela", 716, 92, 214, 48, Cores.Card2)
                 .Click += (s, e) => Mostrar("Cores da tela");
-            Novo_Label(card, "Dados locais (configuração e histórico) em %AppData%\\Impulso. Versão v10.0.",
+            Novo_Label(card, "Dados locais (configuração e histórico) em %AppData%\\Impulso. Versão " + ImpulsoInfo.VersaoCompleta + ".",
                 14, 154, 916, 24, Cores.Muted, 9f);
             Novo_Espacador(p, 1110);
         }

@@ -1,0 +1,12 @@
+Impulso v12.0 — checksums SHA-256
+
+3e039e772250650c61bbd3fd353d03ad995196730792955464c6e3ecc41e0d85  Impulso.exe
+7defbc7128b8cf4e92d4a64d6690142e149c7b598409cc3984c83f83fc9740de  Impulso-v12.0.zip
+
+Como verificar no Windows (PowerShell), na pasta onde você baixou o arquivo:
+
+  Get-FileHash .\Impulso.exe -Algorithm SHA256
+  Get-FileHash .\Impulso-v12.0.zip -Algorithm SHA256
+
+O resultado (coluna Hash) precisa ser idêntico ao código acima.
+Se for diferente, apague o arquivo e baixe de novo da página oficial de Releases.

@@ -27,17 +27,26 @@ Cada tela tem busca, filtro de "só recomendados" e categorias clicáveis. O int
 - **Boost** — limpeza rápida com as etapas na tela e um relatório no final do que foi liberado. Não toca na Lixeira.
 - **Manutenção** — revisão semanal (DISM, SFC, CHKDSK, TRIM), ponto de restauração e reparos pontuais: Windows Update, Microsoft Store, rede, áudio, Bluetooth, Explorer, impressora...
 - **Memória** — quanto de RAM está em uso, liberar memória na mão ou automático (quando passar de 85% ou antes de abrir um jogo), e a lista do que mais está consumindo.
-- **Meu PC** — as peças detectadas, telemetria, checagem de Secure Boot/TPM e um relatório pra exportar.
+- **Meu PC** — as peças detectadas e, embaixo, os detalhes completos em abas: CPU (núcleos, clock, cache), RAM pente a pente (rodando vs. nominal, slots), discos com tipo/interface e SMART básico, placa-mãe e BIOS, vídeo e monitor, Windows e segurança (Secure Boot/TPM). O que não der pra ler aparece como "não detectado" — sem número chutado. Tem telemetria ao vivo e relatório completo pra exportar.
 - **Limpeza** — ele mede quanto cada categoria ocupa *antes* de apagar qualquer coisa. Você escolhe o que sai. A Lixeira nunca entra.
 - **Inicialização** — o que abre junto com o Windows, com liga/desliga reversível. O antivírus fica protegido, não dá pra desativar por aqui.
 - **Jogos** — detecta Steam, Epic e GOG, lista os jogos da Steam e tem o "Preparar e jogar", que libera RAM, liga o Modo de Jogo e põe a energia em alto desempenho antes de abrir.
-- **Instalar Apps** — 60 programas em 11 categorias, instalados pelo winget, que é o gerenciador oficial da Microsoft. Dá pra marcar vários e instalar de uma vez.
+- **Instalar Apps** — 60 programas em 11 categorias, com o ícone real de cada um, instalados pelo winget, que é o gerenciador oficial da Microsoft. Dá pra marcar vários e instalar de uma vez, acompanhando cada passo da instalação ao vivo no registro (com botão de cancelar).
+- **Remover apps** — o caminho contrário: lista os apps que já vieram com o Windows, cada um com selo (seguro remover, cuidado ou protegido) e explicação. Protegido — Microsoft Store, Defender, menu Iniciar, winget, frameworks — nem caixa de seleção tem, pra ninguém quebrar o Windows sem querer. Remove um a um conferindo o resultado, e dá pra reinstalar pela Store depois.
+- **Benchmark** — medição rápida de CPU, RAM e disco pra comparar o mesmo PC antes e depois do Boost ou dos ajustes. Não é benchmark profissional, é pra você ver com número se melhorou na sua máquina.
+- **Relatório em PDF** — gera um PDF do PC (hardware, saúde, o que foi feito, antes/depois) pra entregar pra quem você otimizou o computador. Eu faço uns serviços pra conhecidos e cansei de mandar print solto no WhatsApp.
+- **Perfis nomeados** — salva conjuntos de ajustes com nome, tipo "meu PC" e "PC do cliente", e aplica com prévia do que muda, confirmação e ponto de restauração antes.
+- **Bandeja e atalhos** — se quiser, fechar a janela minimiza pra bandeja. Ctrl+Alt+I traz o Impulso pra frente de qualquer lugar e Ctrl+Alt+L libera memória sem abrir a janela.
 - **Testes** — perda de pacotes com gráfico ao vivo, CPS e polling do mouse, velocidade da internet e teste de monitor (pixel morto e ghosting).
 - **Check-up** — 14 verificações com nota de 0 a 100 e uma dica pra cada item que não passar.
 - **Cores da tela** — perfis de vibração digital (Padrão, FPS, Filme, Vivo). Eu gosto de cor viva sem exagerar, foi daí que saiu essa tela.
 - **Histórico e Ferramentas** — tudo que você aplicou fica registrado com data e botão de desfazer, tem "Desfazer tudo", exportar/importar perfil de ajustes pra usar em outro PC, trocar o DNS com um clique (AdGuard, Cloudflare ou automático) e agendar a revisão semanal.
+- **Aviso de versão nova** — ao abrir, o app consulta a release mais recente aqui no GitHub e avisa se saiu uma versão mais nova, com botão pra página oficial. Ele não baixa nem instala nada sozinho, e dá pra desligar a consulta em Sobre > Atualizações.
 
 ## Capturas de tela
+
+![Painel](docs/imagens/painel.png)
+*Painel — saúde do PC, RAM ao vivo e o hardware detectado. Print da v11.2 no meu PC; na v12 a tela é a mesma, só o menu ganhou itens novos.*
 
 ![Meu PC](docs/imagens/meu-pc.png)
 *Meu PC — hardware detectado automaticamente.*
@@ -46,7 +55,7 @@ Cada tela tem busca, filtro de "só recomendados" e categorias clicáveis. O int
 *Cada ajuste explica o que faz, avisa o efeito colateral e traz minha recomendação.*
 
 ![Instalar Apps](docs/imagens/instalar-apps.png)
-*Instalar Apps — 60 programas pelo winget, separados por categoria.*
+*Instalar Apps — 60 programas pelo winget, com o ícone real de cada um e o passo a passo da instalação no registro embaixo (print da v11.3, instalando o Discord).*
 
 ![Testes](docs/imagens/testes.png)
 *Testes de perda de pacotes, mouse, internet e monitor.*
@@ -61,15 +70,15 @@ Tem mais em [docs/imagens](docs/imagens): Mouse, Teclado, Check-up, Cores da tel
 
 ## Como usar
 
-Requisitos: Windows 10 ou 11, 64 bits. Só isso. Internet só faz falta pra tela de Instalar Apps e pros testes de rede; o resto funciona offline.
+Requisitos: Windows 10 ou 11, 64 bits. Só isso. Internet faz falta pra tela de Instalar Apps, pros testes de rede e pra consulta de versão nova no GitHub (que dá pra desligar em Sobre > Atualizações); o resto funciona offline.
 
-1. Baixe o `Impulso-v10.zip` na [página de Releases](https://github.com/yG4BO/impulso-otimizador/releases) — é a única fonte oficial.
+1. Baixe o `Impulso-v12.0.zip` (ou o instalador `Impulso-v12.0-instalador.exe`, se preferir instalado) na [página de Releases](https://github.com/yG4BO/impulso-otimizador/releases) — é a única fonte oficial.
 2. Extraia o zip onde quiser (Documentos, Área de Trabalho...).
 3. Se quiser conferir o arquivo antes de abrir — eu recomendo — compare o SHA-256 com o `checksums.txt` da mesma Release. É rapidinho, explico [aqui embaixo](#segurança).
 4. Abra o `Impulso.exe`. Ele pede permissão de administrador, porque ajuste e reparo de sistema exigem isso no Windows.
 5. Na primeira abertura ele se apresenta, oferece criar um ponto de restauração (aceita, é sua rede de segurança) e mostra os ajustes recomendados pra você revisar antes de aplicar.
 
-Não tem instalador nem cadastro. Pra remover, apaga a pasta. Se quiser voltar os ajustes ao padrão antes, usa o "Desfazer tudo" em Ferramentas.
+Não tem cadastro nem conta. Se usar o zip, pra remover é só apagar a pasta; se usar o instalador, desinstala pelo Windows mesmo. Se quiser voltar os ajustes ao padrão antes, usa o "Desfazer tudo" em Ferramentas.
 
 Guia mais detalhado, com solução de problemas: [docs/INSTALACAO.md](docs/INSTALACAO.md).
 
@@ -89,11 +98,12 @@ Otimizador mexe em configuração de sistema, então desconfiar é o certo. O qu
 - **Checksum em cada Release.** No PowerShell, na pasta do download:
 
   ```powershell
-  Get-FileHash .\Impulso-v10.zip -Algorithm SHA256
+  Get-FileHash .\Impulso-v12.0.zip -Algorithm SHA256
   ```
 
   Compara com o código do `checksums.txt`. Igual, é o arquivo que eu publiquei. Diferente, não executa. Passo a passo completo em [docs/SEGURANCA-VERIFICACAO.md](docs/SEGURANCA-VERIFICACAO.md).
-- **Sem coleta de dados.** Sem conta, sem telemetria minha, sem servidor. O app só usa a rede quando você pede (winget e testes).
+- **Teste automático antes de publicar.** Cada release roda `Impulso.exe --selftest` numa máquina do GitHub antes de gerar os arquivos: ele confere o catálogo inteiro (nomes únicos, chave/valor/tipo de cada ajuste, descrição e motivo em todos, os 60 ícones) e principalmente se nenhum item proibido entrou — nada que desative Defender, UAC ou HVCI, nada que esvazie a Lixeira. Se o teste falhar, a release nem é criada. Você pode rodar o mesmo comando no seu PC pra ver o relatório.
+- **Sem coleta de dados.** Sem conta, sem telemetria minha, sem servidor meu. O app usa a rede quando você pede (winget e testes) e, se a opção estiver ligada, faz uma consulta ao GitHub ao abrir pra saber se saiu versão nova — sem enviar dado nenhum seu, e dá pra desligar em Sobre > Atualizações.
 
 E os limites que eu coloquei no projeto, que valem pra qualquer contribuição também:
 
@@ -118,7 +128,7 @@ dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=
 
 O executável sai em `bin\Release\net8.0-windows\win-x64\publish\Impulso.exe`. É o mesmo processo que gera o arquivo das Releases. (O hash do seu build pode não ser idêntico ao da Release — caminho de compilação e metadados mudam o binário. A garantia aqui é outra: você sabe exatamente que código tá rodando, porque compilou na sua máquina.)
 
-O app é C# com Windows Forms, sem framework pesado de interface. Os ícones e os desenhos das peças são desenhados em código (GDI+) e a detecção de hardware usa WMI.
+O app é C# com Windows Forms, sem framework pesado de interface. Os desenhos das peças eu faço em código (GDI+), os ícones reais dos 60 apps eu embuti em base64 direto no código-fonte (assim a fonte fica 100% texto, sem arquivo binário junto) e a detecção de hardware usa WMI.
 
 ## Perguntas que me fazem
 
@@ -138,7 +148,7 @@ Pode. Cada ajuste volta ao padrão do Windows desligando o interruptor, o Histó
 Se é Windows 10 ou 11 64 bits, sim. O hardware é detectado na hora e as telas se adaptam ao que a máquina tem.
 
 **Como desinstalo?**
-Apaga a pasta. Não tem instalador nem resíduo. Se quiser, desfaz os ajustes antes pelo app.
+Se baixou o zip, apaga a pasta. Se usou o instalador, desinstala pelo Windows. Se quiser, desfaz os ajustes antes pelo app.
 
 **Achei um bug / tenho uma ideia.**
 Abre uma issue contando o que aconteceu, sua versão do Windows e, se der, um print. Tem modelo pronto pra bug e pra sugestão.
